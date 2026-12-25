@@ -1,0 +1,28 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        shell: pwsh
+        run: |
+          $v = [version]([regex]::Match((Get-Content src/Version.cs -Raw), 'AssemblyVersion\("([\d.]+)"').Groups[1].Value)
+          if ("v$($v.ToString(2))" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME doesn't match version $v in src/Version.cs" }
+          New-Item -ItemType Directory out/Tidewake | Out-Null
+          Copy-Item app/* out/Tidewake -Recurse
+          Copy-Item src, build.bat, README.txt out/Tidewake -Recurse
+          Set-Location out/Tidewake
+          '' | cmd /c build.bat
+          if (-not (Test-Path Tidewake.exe)) { throw 'Build failed' }
+          Compress-Archive -Path ../Tidewake -DestinationPath ../Tidewake.zip
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME out/Tidewake.zip --verify-tag --title "Tidewake $env:GITHUB_REF_NAME" --notes "See the commit history for changes."

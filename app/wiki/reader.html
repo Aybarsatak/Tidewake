@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Deepwoken Wiki</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https://*.nocookie.net https://*.wikia.com data:; connect-src https://deepwoken.fandom.com">
+<link rel="stylesheet" href="reader.css"></head>
+<body>
+<header>
+  <button id="back" title="Back" aria-label="Back" disabled>&#8592;</button>
+  <button id="home" title="Home" aria-label="Home">Home</button>
+  <form id="form" autocomplete="off"><input id="q" type="search" placeholder="Search the wiki" aria-label="Search the wiki"><ul id="hits" hidden></ul></form>
+  <button id="pin" title="Pin this page" aria-label="Pin this page" aria-pressed="false" hidden>Pin</button>
+</header>
+<main id="main" tabindex="-1"></main>
+<script src="reader.js"></script>
+</body></html>
