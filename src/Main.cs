@@ -851,30 +851,25 @@ namespace Tidewake
             p.Controls.Add(swap); p.Controls.Add(flow);
             bx = 122;
             foreach (var move in new[] {
-                Tuple.Create("Mayhem", 80, 30, new[] { "Q", "Left click" }),
-                Tuple.Create("Rising Star", 98, 50, new[] { "Left Ctrl", "Right click" }),
-                Tuple.Create("Relentless Hunt", 128, 200, new[] { "Space", "Left click", "Left click" }),
-                Tuple.Create("Ankle Cutter", 104, 100, new[] { "Left Ctrl", "Left click" }) })
+                Tuple.Create("Mayhem", 80, 30, new[] { "Q", "Left click" }, 500),
+                Tuple.Create("Rising Star", 98, 50, new[] { "Left Ctrl", "Right click" }, 500),
+                Tuple.Create("Relentless Hunt", 128, 200, new[] { "Space", "Left click", "Left click" }, 750),
+                Tuple.Create("Ankle Cutter", 104, 100, new[] { "Left Ctrl", "Left click" }, 750) })
             {
                 var mv = move;
                 var b = new Btn(mv.Item1, false) { Bounds = Ui.R(bx, 111, mv.Item2, 32) }; bx += mv.Item2 + 6;
                 Action use = () =>
                 {
-                    List<int> w; List<string> k = SilentMove(mv.Item4, mv.Item3, cfg.SwapMode, cfg.FlowKey, out w);
+                    List<int> w; List<string> k = SilentMove(mv.Item4, mv.Item3, mv.Item5, cfg.SwapMode, cfg.FlowKey, cfg.SilentTwice, out w);
                     fill(freeKey(new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }), mv.Item3, k.ToArray()); own(w.ToArray());
-                    note.Text = mv.Item1 == "Ankle Cutter" ? "Sprint first, then use it. Choose your key, then press Add." : "Choose your key, then press Add.";
+                    note.Text = mv.Item1 == "Ankle Cutter" ? "Keep sprinting while you use it. Choose your key, then press Add." :
+                        cfg.SilentTwice ? "Swap, " + mv.Item1 + ", swap, " + mv.Item1 + ". Choose your key, then press Add." : "Choose your key, then press Add.";
                 };
                 b.Click += (o, e) => { lastMove = use; use(); };
                 p.Controls.Add(b);
             }
-            var twice = new Btn("2x Mayhem", false) { Bounds = Ui.R(bx, 111, 92, 32) };
-            twice.Click += (o, e) =>
-            {
-                lastMove = null; string[] f = cfg.FlowKey == null ? new string[0] : new[] { cfg.FlowKey };
-                fill(freeKey(new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }), 100, f.Concat(new[] { "X", "Q", "Left click", "X", "Q", "Left click" }).ToArray());
-                own((f.Length > 0 ? new[] { 75 } : new int[0]).Concat(new[] { 150, 30, 500, 150, 30 }).ToArray());
-                note.Text = "Swap, Mayhem, swap, Mayhem. Adjust the waits to your weapons, then press Add.";
-            };
+            var twice = new Btn(cfg.SilentTwice ? "2x: on" : "2x: off", false) { Bounds = Ui.R(bx, 111, 92, 32), Active = cfg.SilentTwice, AccessibleName = "Do Silentheart moves twice with a swap" };
+            twice.Click += (o, e) => { cfg.SilentTwice = !cfg.SilentTwice; twice.Active = cfg.SilentTwice; twice.Text = cfg.SilentTwice ? "2x: on" : "2x: off"; moved(); };
             p.Controls.Add(twice);
             fill(Remap.Sources[0], 20, new string[0]);
             setKey.SelectedIndexChanged += (o, e) =>
@@ -891,7 +886,7 @@ namespace Tidewake
                     Steps = steps.Select(c => (string)c.SelectedItem).Where(v => v != "-").ToList() };
                 if (m.Pause > 0) m.Waits = Enumerable.Range(0, steps.Length).Where(k => steps[k].SelectedIndex > 0).Select(k => pauses[waits[k].SelectedIndex + 1]).ToList();
                 if (m.Steps.Count == 0) { note.Text = "Choose at least one button to send."; return; }
-                if (!m.Valid()) { note.Text = m.Pause == 0 ? "The same button can't be sent twice at the same time. Choose a wait." : "Left Ctrl can only be used once in a macro."; return; }
+                if (!m.Valid()) { note.Text = "The same button can't be sent twice at the same time. Choose a wait."; return; }
                 bool replaced = cfg.Macros.RemoveAll(q => q.Trigger == m.Trigger) > 0;
                 cfg.Macros.Add(m); SaveKeys(); FillMacros();
                 note.Text = replaced ? "Replaced the macro on that key." : "Added. To change it, add the same key again.";
@@ -923,14 +918,19 @@ namespace Tidewake
             joinTimer.Tick += (o, e) => JoinTick();
         }
 
-        // Adds the weapon swap and Flow State around a Silentheart move, each with its own wait.
-        public static List<string> SilentMove(string[] move, int wait, string swap, string flow, out List<int> waits)
+        // Adds the weapon swap, Flow State and a second round to a Silentheart move, each with its own wait.
+        // "after" is how long the attack needs before the next swap. 2x always swaps before each round.
+        public static List<string> SilentMove(string[] move, int wait, int after, string swap, string flow, bool twice, out List<int> waits)
         {
             var k = new List<string>(); waits = new List<int>();
-            if (swap == "Before" || swap == "Both") { k.Add("X"); waits.Add(150); }
+            if (twice || swap == "Before" || swap == "Both") { k.Add("X"); waits.Add(150); }
             if (flow != null) { k.Add(flow); waits.Add(75); }
-            for (int i = 0; i < move.Length; i++) { k.Add(move[i]); if (i < move.Length - 1) waits.Add(wait); }
-            if (swap == "After" || swap == "Both") { waits.Add(500); k.Add("X"); }
+            for (int round = 0; round < (twice ? 2 : 1); round++)
+            {
+                if (round > 0) { waits.Add(after); k.Add("X"); waits.Add(150); }
+                for (int i = 0; i < move.Length; i++) { k.Add(move[i]); if (i < move.Length - 1) waits.Add(wait); }
+            }
+            if (swap == "After" || swap == "Both") { waits.Add(after); k.Add("X"); }
             return k;
         }
 

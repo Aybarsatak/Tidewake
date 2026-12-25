@@ -34,7 +34,7 @@ namespace Tidewake
         public bool Valid()
         {
             return Trigger != null && Steps != null && Steps.Count >= 1 && Steps.Count <= MacroRunner.MaxSteps &&
-                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count) && Steps.Count(k => k == "Left Ctrl") < 2 &&
+                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count) &&
                 (Waits == null || Waits.All(v => v >= MacroRunner.MinPause && v <= MacroRunner.MaxWait));
         }
     }
@@ -141,7 +141,7 @@ namespace Tidewake
             }
             else
             {
-                // Ctrl, Shift and Alt stay down until the last step is done, like you would hold them.
+                // Ctrl, Shift and Alt stay down through the next button, then let go, so a macro can use them again.
                 var down = new Stack<string>();
                 for (int i = 0; i < n; i++)
                 {
@@ -150,7 +150,7 @@ namespace Tidewake
                     send(k, true); sleep(Hold);
                     if (i == n - 1 && m.HoldsLast()) run.LastDown = true;
                     else if (i < n - 1 && Modifier(k)) down.Push(k);
-                    else send(k, false);
+                    else { send(k, false); while (down.Count > 0) send(down.Pop(), false); }
                 }
                 while (down.Count > 0) { string k = down.Pop(); if (!run.LastDown || k != m.Steps[n - 1]) send(k, false); }
             }

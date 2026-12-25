@@ -42,6 +42,7 @@ namespace Tidewake
         public bool BuilderAdded { get; set; }
         public string JoinKey { get; set; }
         public string SwapMode { get; set; }    // "Before", "After", "Both" or null
+        public bool SilentTwice { get; set; }   // 2x: do the move, swap, do it again
         public bool RegionNotice { get; set; }
         public int PingLimit { get; set; }
         public string FlowKey { get; set; }     // toolbar number of Silentheart's Flow State, or null
