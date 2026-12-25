@@ -121,7 +121,7 @@ namespace Tidewake
         static readonly KeyValuePair<string, int>[] MsaaOpts = Opts("Roblox decides", 0, "Off (fastest)", 1, "2x", 2, "4x", 4);
         static readonly KeyValuePair<string, int>[] GrassOpts = Opts("Roblox decides", -1, "Off (fastest)", 0, "Near", 100, "Far", 500);
         static readonly KeyValuePair<string, int>[] DetailOpts = Opts("Roblox decides", -1, "Shortest (fastest)", 0, "Medium", 250, "Long", 750);
-        Btn updateBtn; Label updateNote; Release found; bool updating;
+        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; Label sideNote;
         ComboBox cTex, cMsaa, cGrass, cDetail, cRender, cLevel, cLight; bool showing;
         CheckBox kFlags, kPower, kMode, kRec, kGpu;
 
@@ -168,6 +168,9 @@ namespace Tidewake
                 var p = new Panel { Bounds = Ui.R(180, 0, 680, 590), Visible = false, BackColor = Ui.Bg };
                 Controls.Add(p); pages[n] = p;
             }
+            sideNote = L("Version " + Updater.Current.ToString(2), 20, 536, 150, 44, Ui.Small, Ui.Muted);
+            sideNote.Cursor = Cursors.Hand; sideNote.Click += (o, e) => Go("Settings");
+            side.Controls.Add(sideNote);
             overlay = new Overlay(cfg);
             WindowsTweaks.PowerRestore(cfg);   // in case the last session ended early
             BuildPlay(pages["Play"]); BuildPerf(pages["Performance"]); BuildFlags(pages["FastFlags"]); BuildNet(pages["Connection"]); BuildModules(pages["Modules"]);
@@ -177,7 +180,7 @@ namespace Tidewake
             MakeTray();
             StartKeys();
             Go("Play");
-            Shown += (o, e) => { try { Updater.CleanUp(AppDomain.CurrentDomain.BaseDirectory); } catch (Exception) { } if (cfg.AutoUpdate) CheckUpdate(true); };
+            Shown += (o, e) => { try { Updater.CleanUp(AppDomain.CurrentDomain.BaseDirectory); } catch (Exception) { } if (Flags.Wanted(cfg) || cfg.FlagsWritten.Count > 0) SaveFlags(); if (cfg.AutoUpdate) CheckUpdate(true); };
             watch.Tick += (o, e) => Watch();
             watch.Start();
             follow.Tick += (o, e) => FollowGame();
@@ -260,6 +263,17 @@ namespace Tidewake
         void Watch()
         {
             bool running = Roblox.IsRunning();
+            if (++ticks % 10 == 0)
+            {
+                // Roblox makes a new folder when it updates, and that one starts without the flags.
+                bool missing = false; try { missing = Flags.Missing(Roblox.InstallFolders(), cfg); } catch (Exception) { }
+                if (missing)
+                {
+                    SaveFlags(); Rectangle? g = running ? GameWindow.Area() : null;
+                    if (g.HasValue) hint.Say("Roblox updated itself. Restart it once to load your graphics settings.", g.Value);
+                }
+                if (ticks % 10800 == 0 && cfg.AutoUpdate && found == null) CheckUpdate(true);      // every 3 hours
+            }
             if (launching)
             {
                 Rectangle? game = running ? GameWindow.Area() : null;
@@ -368,7 +382,7 @@ namespace Tidewake
 
         static void Pick(ComboBox c, KeyValuePair<string, int>[] o, int v) { c.SelectedIndex = Math.Max(0, Array.FindIndex(o, k => k.Value == v)); }
 
-        void LevelChanged() { cfg.Save(); FillFlags(); perfStatus.Text = "Press Apply, then restart Roblox."; }
+        void LevelChanged() { FillFlags(); perfStatus.Text = SaveFlags(); }
 
         void ShowLevel()
         {
@@ -431,34 +445,37 @@ namespace Tidewake
             Btn low = new Btn("Low latency", false) { Bounds = Ui.R(32, 406, 120, 32) }, ultra = new Btn("Ultra low latency", false) { Bounds = Ui.R(160, 406, 150, 32) },
                 none = new Btn("Turn all off", false) { Bounds = Ui.R(318, 406, 120, 32) };
             low.Click += (o, e) => AddFlags(FlagList.LowLatency); ultra.Click += (o, e) => AddFlags(FlagList.UltraLowLatency);
-            none.Click += (o, e) => { foreach (FlagItem i in cfg.FlagItems) i.Enabled = false; cfg.Save(); FillFlags(); flagNote.Text = "All off. Press Apply."; };
+            none.Click += (o, e) => { foreach (FlagItem i in cfg.FlagItems) i.Enabled = false; FillFlags(); flagNote.Text = "All off. " + SaveFlags(); };
             p.Controls.AddRange(new Control[] { low, ultra, none });
             p.Controls.Add(L("Paste more flags", 32, 450, 300, 22, Ui.Small, Ui.Muted));
             var paste = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Bounds = Ui.R(32, 472, 500, 48), BackColor = Ui.Field, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.Small, AccessibleName = "Paste more flags" };
             var add = new Btn("Add", false) { Bounds = Ui.R(544, 472, 104, 48) };
             add.Click += (o, e) => { if (AddFlags(paste.Text)) paste.Text = ""; };
-            var apply = new Btn("Apply", true) { Bounds = Ui.R(32, 534, 120, 40) };
-            apply.Click += (o, e) =>
-            {
-                try
-                {
-                    List<string> f = Roblox.InstallFolders(); Flags.Sync(f, cfg);
-                    flagNote.Text = f.Count == 0 ? "Saved, but Roblox wasn't found, so the flags aren't written yet." : "Applied. Restart Roblox if it's open.";
-                }
-                catch (Exception ex) { flagNote.Text = "Not applied: " + ex.Message; }
-                cfg.Save();
-            };
-            flagNote = L("", 166, 536, 482, 44, Ui.Small, Ui.Muted);
-            p.Controls.AddRange(new Control[] { paste, add, apply, flagNote });
+            flagNote = L("Changes are saved straight away. Roblox loads them when it starts.", 32, 534, 616, 44, Ui.Small, Ui.Muted);
+            p.Controls.AddRange(new Control[] { paste, add, flagNote });
             FillFlags();
+        }
+
+        // Writes the flags straight away, so there is nothing to forget.
+        string SaveFlags()
+        {
+            string text;
+            try
+            {
+                List<string> f = Roblox.InstallFolders(); Flags.Sync(f, cfg);
+                text = f.Count == 0 ? "Saved, but Roblox wasn't found, so the flags aren't written yet." : Roblox.IsRunning() ? "Saved. Restart Roblox to see it." : "Saved. Roblox will use it at the next start.";
+            }
+            catch (Exception ex) { text = "Not saved to Roblox: " + ex.Message; }
+            cfg.Save();
+            return text;
         }
 
         bool AddFlags(string text)
         {
             List<string> skipped; List<FlagItem> got = FlagList.Read(text, out skipped);
             if (got.Count == 0 && skipped.Count == 0) { flagNote.Text = "No FastFlags found in that text."; return false; }
-            FlagList.Merge(cfg.FlagItems, got); cfg.Save(); FillFlags();
-            flagNote.Text = got.Count + " set, " + got.Count(g => FlagList.Accepted.Contains(g.Name)) + " of them accepted by Roblox. Press Apply." +
+            FlagList.Merge(cfg.FlagItems, got); FillFlags();
+            flagNote.Text = got.Count + " set, " + got.Count(g => FlagList.Accepted.Contains(g.Name)) + " of them accepted by Roblox. " + SaveFlags() +
                 (skipped.Count > 0 ? " Needs a valid value: " + string.Join(", ", skipped) : "");
             return true;
         }
@@ -475,21 +492,22 @@ namespace Tidewake
                 CheckBox k = K(i.Name, 0, y); k.Width = Ui.S(372); k.AutoEllipsis = true; k.Checked = i.Enabled;
                 k.CheckedChanged += (o, e) =>
                 {
-                    item.Enabled = k.Checked; cfg.Save(); flagNote.Text = "Press Apply to use your changes.";
-                    if (k.Checked && FlagList.OneEngine(cfg.FlagItems, item)) { cfg.Save(); BeginInvoke((Action)FillFlags); }
+                    item.Enabled = k.Checked;
+                    if (k.Checked && FlagList.OneEngine(cfg.FlagItems, item)) BeginInvoke((Action)FillFlags);
+                    flagNote.Text = SaveFlags();
                 };
                 TextBox v = T(378, y, 74); v.Text = i.Value; v.AccessibleName = i.Name + " value";
                 v.Leave += (o, e) =>
                 {
                     string good = FlagList.Clean(item.Name, v.Text);
                     if (good == null) flagNote.Text = item.Name.Contains("FFlag") ? "Use True or False." : "Use a whole number.";
-                    else if (good != item.Value) { item.Value = good; cfg.Save(); flagNote.Text = "Press Apply to use your changes."; }
+                    else if (good != item.Value) { item.Value = good; flagNote.Text = SaveFlags(); }
                     v.Text = item.Value;
                 };
                 flagList.Controls.Add(k); flagList.Controls.Add(v);
                 flagList.Controls.Add(L(works ? "Works" : "Ignored", 462, y + 3, 64, 24, Ui.Small, works ? Ui.Accent : Ui.Muted));
                 var rm = new Btn("Remove", false) { Bounds = Ui.R(528, y, 76, 26) };
-                rm.Click += (o, e) => { cfg.FlagItems.Remove(item); cfg.Save(); Point at = flagList.AutoScrollPosition; BeginInvoke((Action)(() => { FillFlags(); flagList.AutoScrollPosition = new Point(0, -at.Y); })); };
+                rm.Click += (o, e) => { cfg.FlagItems.Remove(item); flagNote.Text = SaveFlags(); Point at = flagList.AutoScrollPosition; BeginInvoke((Action)(() => { FillFlags(); flagList.AutoScrollPosition = new Point(0, -at.Y); })); };
                 flagList.Controls.Add(rm);
                 y += 32;
             }
@@ -902,8 +920,9 @@ namespace Tidewake
                 {
                     found = r; updateBtn.Text = "Install"; note = "Version " + r.Version.ToString(2) + " is available.";
                     install = quiet && cfg.AutoUpdate && !launching && !Roblox.IsRunning();
+                    sideNote.Text = "Version " + r.Version.ToString(2) + " is ready to install"; sideNote.ForeColor = Ui.Accent;
                 }
-                else note = r == null ? "The latest release has no usable Tidewake.zip." : "You have the latest version, " + Updater.Current.ToString(2) + ".";
+                else { if (r != null) sideNote.Text = "Version " + Updater.Current.ToString(2) + "\nUp to date"; note = r == null ? "The latest release has no usable Tidewake.zip." : "You have the latest version, " + Updater.Current.ToString(2) + "."; }
             }
             catch (WebException ex)
             {

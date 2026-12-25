@@ -54,6 +54,7 @@ namespace Tidewake
         public List<FlagItem> FlagItems { get; set; }
         public List<string> FlagsWritten { get; set; }
         public bool LevelChecked { get; set; }
+        public bool Version11Added { get; set; }
         public bool AutoUpdate { get; set; }
         public string UpdateToken { get; set; }   // encrypted by Windows for this user account
         public bool CloseOnLeave { get; set; }
@@ -106,6 +107,7 @@ namespace Tidewake
             s.FlagItems.RemoveAll(f => f == null || f.Name == null || FlagList.Clean(f.Name, f.Value) == null);
             // Version 9 suggested level 10, which locks Roblox's slider when ticked. Release it once.
             if (!s.LevelChecked) { if (FlagList.GetLevel(s.FlagItems) == 10) FlagList.SetLevel(s.FlagItems, 0); s.LevelChecked = true; }
+            if (!s.Version11Added) { List<string> none; FlagList.Merge(s.FlagItems, FlagList.Read(FlagList.Version11, out none)); s.Version11Added = true; }
             if (s.FlagsWritten == null) s.FlagsWritten = new List<string>();
             if (s.Macros == null) s.Macros = new List<Macro>();
             s.Macros.RemoveAll(m => m == null || !m.Valid());
@@ -243,7 +245,7 @@ namespace Tidewake
         static string FileFor(string install) { return Path.Combine(install, "ClientSettings", "ClientAppSettings.json"); }
         static string BackupFor(string install) { return Path.Combine(install, "ClientSettings", "ClientAppSettings.before-tidewake.json"); }
 
-        // Keeps any settings the person already had that Tidewake does not manage.
+        // Keeps any flags from the original file that Tidewake does not manage.
         public static int Apply(IEnumerable<string> installs, Settings s)
         {
             int n = 0; Dictionary<string, object> wanted = Build(s);
@@ -252,23 +254,22 @@ namespace Tidewake
             {
                 string file = FileFor(dir), backup = BackupFor(dir);
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
+                // The first apply keeps a copy of the original file; an empty copy means there was none.
+                if (!File.Exists(backup)) File.WriteAllText(backup, File.Exists(file) ? File.ReadAllText(file) : "");
+                // Always start from that original, never from Tidewake's last result, so old flags can't get stuck.
                 var all = new Dictionary<string, object>();
-                if (File.Exists(file))
-                {
-                    string old = File.ReadAllText(file);
-                    // An empty backup means "there was no file"; only the first apply makes one.
-                    if (!File.Exists(backup)) File.WriteAllText(backup, old);
-                    try { all = js.Deserialize<Dictionary<string, object>>(old) ?? all; } catch (Exception) { }
-                }
-                else if (!File.Exists(backup)) File.WriteAllText(backup, "");
-                foreach (string k in Managed.Concat(s.FlagsWritten ?? new List<string>())) all.Remove(k);
+                try { all = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(backup)) ?? all; } catch (Exception) { }
+                foreach (string k in Managed.Concat((s.FlagItems ?? new List<FlagItem>()).Select(f => f.Name))) all.Remove(k);
                 foreach (var kv in wanted) all[kv.Key] = kv.Value;
                 File.WriteAllText(file, js.Serialize(all));
                 n++;
             }
-            if (n > 0) s.FlagsWritten = wanted.Keys.ToList();      // so a later apply can take them out again
+            if (n > 0) s.FlagsWritten = wanted.Keys.ToList();
             return n;
         }
+
+        // True if Roblox made a new version folder that has none of the chosen flags yet.
+        public static bool Missing(IEnumerable<string> installs, Settings s) { return Wanted(s) && installs.Any(d => !File.Exists(BackupFor(d)) || !File.Exists(FileFor(d))); }
 
         public static void Undo(IEnumerable<string> installs)
         {

@@ -28,10 +28,11 @@ namespace Tidewake
 
         const string On = @"FFlagDisablePostFx:true FFlagDisableShadows:true FFlagDisableBloom:true FFlagDisableDepthOfField:true
             FFlagDisableGlobalShadows:true DFIntTaskSchedulerTargetFps:240 FFlagEnableReducedLatency:true FFlagFastGPULightCulling3:true
-            FFlagRenderOptimizedShadows:true DFIntPhysicsStepsPerFrame:1 DFIntGCJobFrequencyMs:250 FFlagLuaAppEnableLowMemoryMode:true " + LowLatency;
-        const string Off = @"FFlagHandleAltEnterFullscreenManually DFFlagTextureQualityOverrideEnabled DFIntTextureQualityOverride
-            FIntDebugForceMSAASamples DFFlagDisableDPIScale FFlagDebugGraphicsPreferD3D11 FFlagDebugGraphicsPreferVulkan
-            FFlagDebugGraphicsPreferOpenGL FFlagDebugSkyGray DFFlagDebugPauseVoxelizer DFIntDebugFRMQualityLevelOverride
+            FFlagRenderOptimizedShadows:true DFIntPhysicsStepsPerFrame:1 DFIntGCJobFrequencyMs:250 FFlagLuaAppEnableLowMemoryMode:true " + LowLatency + " " + Version11;
+        // Added in version 11, and merged once into lists made by older versions.
+        public const string Version11 = "FFlagDebugSkyGray:True FFlagDisablePostFx:True FIntDebugFRMOptionalMSAALevelOverride:1 FIntDebugForceMSAASamples:1 DFIntTextureQualityOverride:0 DFFlagTextureQualityOverrideEnabled:True FFlagHandleAltEnterFullscreenManually:False";
+        const string Off = @"DFFlagDisableDPIScale FFlagDebugGraphicsPreferD3D11 FFlagDebugGraphicsPreferVulkan
+            FFlagDebugGraphicsPreferOpenGL DFFlagDebugPauseVoxelizer DFIntDebugFRMQualityLevelOverride
             FIntFRMMaxGrassDistance FIntFRMMinGrassDistance FFlagRenderFixFog";
         public const string LowLatency = "DFIntConnectionMTUSize:1400 DFIntRakNetResendBufferArrayLength:128 DFIntRakNetResendTimeoutMS:300 DFIntNetworkPrediction:1 DFIntNetworkLatencyTolerance:1";
         public const string UltraLowLatency = "DFIntConnectionMTUSize:1380 DFIntRakNetResendBufferArrayLength:64 DFIntRakNetResendTimeoutMS:200 DFIntNetworkPrediction:0 DFIntNetworkLatencyTolerance:0";
