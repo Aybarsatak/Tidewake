@@ -2,6 +2,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -13,7 +14,9 @@ jobs:
         shell: pwsh
         run: |
           $v = [version]([regex]::Match((Get-Content src/Version.cs -Raw), 'AssemblyVersion\("([\d.]+)"').Groups[1].Value)
-          if ("v$($v.ToString(2))" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME doesn't match version $v in src/Version.cs" }
+          $tag = "v$($v.ToString(2))"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $tag -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME doesn't match version $v in src/Version.cs" }
+          "TAG=$tag" | Out-File $env:GITHUB_ENV -Append
           New-Item -ItemType Directory out/Tidewake | Out-Null
           Copy-Item app/* out/Tidewake -Recurse
           Copy-Item src, build.bat, README.txt out/Tidewake -Recurse
@@ -25,4 +28,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME out/Tidewake.zip --verify-tag --title "Tidewake $env:GITHUB_REF_NAME" --notes "See the commit history for changes."
+        run: gh release create $env:TAG out/Tidewake.zip --target $env:GITHUB_SHA --title "Tidewake $env:TAG" --notes "See the commit history for changes."
