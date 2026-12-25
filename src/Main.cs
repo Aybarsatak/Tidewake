@@ -696,11 +696,14 @@ namespace Tidewake
             ComboBox pause = D(282, 140, 150, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
             var steps = new ComboBox[MacroRunner.MaxSteps];
             for (int i = 0; i < steps.Length; i++) { steps[i] = D(32 + i * 154, 200, 146, new[] { "-" }.Concat(Remap.Targets).ToArray()); steps[i].SelectedIndex = 0; p.Controls.Add(steps[i]); }
-            CheckBox only = K("Only just after I attack (otherwise the key works normally)", 32, 236);
+            CheckBox only = K("Only if I clicked M1 in the last", 32, 236); only.Width = Ui.S(236);
+            int[] windows = { 150, 200, 250, 300, 400, 500, 700 };
+            ComboBox window = D(272, 234, 100, windows.Select(v => v + " ms").ToArray()); window.SelectedIndex = 3;
+            p.Controls.Add(window); p.Controls.Add(L("Otherwise the key works normally.", 384, 238, 264, 24, Ui.Small, Ui.Muted));
             Label note = L("One press runs it once. It also runs while you type in chat.", 32, 266, 616, 24, Ui.Small, Ui.Muted);
             Action<string, int, string[]> fill = (t, ms, keys) =>
             {
-                trigger.SelectedItem = t; pause.SelectedIndex = Array.IndexOf(pauses, ms); only.Checked = false;
+                trigger.SelectedItem = t; pause.SelectedIndex = Array.IndexOf(pauses, ms); only.Checked = keys.Length == 2 && keys[0] == "Right click"; window.SelectedIndex = 3;
                 for (int i = 0; i < steps.Length; i++) steps[i].SelectedItem = i < keys.Length ? keys[i] : "-";
             };
             int bx = 122;
@@ -718,7 +721,7 @@ namespace Tidewake
             var add = new Btn("Add", true) { Bounds = Ui.R(544, 137, 98, 32) };
             add.Click += (o, e) =>
             {
-                var m = new Macro { Trigger = (string)trigger.SelectedItem, Pause = pauses[pause.SelectedIndex], OnlyAfterAttack = only.Checked, Enabled = true,
+                var m = new Macro { Trigger = (string)trigger.SelectedItem, Pause = pauses[pause.SelectedIndex], OnlyAfterAttack = only.Checked, AttackWindow = windows[window.SelectedIndex], Enabled = true,
                     Steps = steps.Select(c => (string)c.SelectedItem).Where(v => v != "-").ToList() };
                 if (m.Steps.Count == 0) { note.Text = "Choose at least one button to send."; return; }
                 if (!m.Valid()) { note.Text = "The same button can't be sent twice at the same time. Choose a pause."; return; }

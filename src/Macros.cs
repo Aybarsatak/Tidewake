@@ -17,11 +17,13 @@ namespace Tidewake
         public List<string> Steps { get; set; }
         public int Pause { get; set; }               // milliseconds between steps, 0 = all at the same time
         public bool OnlyAfterAttack { get; set; }
+        public int AttackWindow { get; set; }        // milliseconds after the click, 0 = the default
+        public int Window() { return AttackWindow > 0 ? AttackWindow : MacroRunner.DefaultWindow; }
         public bool Enabled { get; set; }
 
         public string Text()
         {
-            return Trigger + ":  " + string.Join(Pause == 0 ? " + " : " > ", Steps) + (Pause == 0 ? "" : "  (" + Pause + " ms)");
+            return Trigger + ":  " + string.Join(Pause == 0 ? " + " : " > ", Steps) + (Pause == 0 ? "" : "  (" + Pause + " ms)") + (OnlyAfterAttack ? "  after M1" : "");
         }
         // A key as the last step stays down while you hold the trigger, so parry turns into block. Clicks don't.
         public bool HoldsLast() { return !Steps.Last().EndsWith("click"); }
@@ -34,19 +36,22 @@ namespace Tidewake
 
     public class MacroRunner
     {
-        public const int MaxSteps = 4, Hold = 20, AttackWindow = 700, MinPause = 10;      // milliseconds
+        public const int MaxSteps = 4, Hold = 20, DefaultWindow = 300, MinPause = 10;      // milliseconds
         class Run { public Macro M; public bool Skipped; }
         readonly Action<string, bool> send; readonly Action<int> sleep; readonly Func<long> clock;
         readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
         readonly Dictionary<string, Run> held = new Dictionary<string, Run>();
         readonly HashSet<string> plain = new HashSet<string>();
         volatile Dictionary<string, Macro> macros = new Dictionary<string, Macro>();
-        long attacked = -100000; Thread worker;
+        const long Never = -100000;
+        long attacked = Never; Thread worker;
 
         public MacroRunner(Action<string, bool> send, Action<int> sleep, Func<long> clock) { this.send = send; this.sleep = sleep; this.clock = clock; }
 
         public bool Any { get { return macros.Count > 0; } }
-        public void Attacked() { attacked = clock(); }
+        // A click while a macro key or block (F) is down doesn't start a new attack, so it doesn't count.
+        bool blocking;
+        public void Attacked() { if (held.Count == 0 && plain.Count == 0 && !blocking) attacked = clock(); }
 
         public void Set(IEnumerable<Macro> list)
         {
@@ -62,6 +67,7 @@ namespace Tidewake
         public bool Handle(string from, bool down, Func<bool> inGame)
         {
             Run run; Macro m;
+            if (from == "F") blocking = down;
             if (!down)
             {
                 plain.Remove(from);
@@ -72,9 +78,10 @@ namespace Tidewake
             }
             if (held.ContainsKey(from)) return true;          // auto-repeat while holding
             if (plain.Contains(from) || !macros.TryGetValue(from, out m)) return false;
-            if (!inGame() || (m.OnlyAfterAttack && clock() - attacked > AttackWindow)) { plain.Add(from); return false; }
+            if (!inGame() || (m.OnlyAfterAttack && clock() - attacked > m.Window())) { plain.Add(from); return false; }
             run = new Run { M = m, Skipped = queue.Count >= 3 };  // don't pile up when keys are mashed
             held[from] = run;
+            attacked = Never;                                     // one click allows one feint, so the next press parries
             if (!run.Skipped) queue.Add(() => Play(m));
             return true;
         }
