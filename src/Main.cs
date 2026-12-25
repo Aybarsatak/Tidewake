@@ -141,7 +141,7 @@ namespace Tidewake
         static readonly KeyValuePair<string, int>[] MsaaOpts = Opts("Roblox decides", 0, "Off (fastest)", 1, "2x", 2, "4x", 4);
         static readonly KeyValuePair<string, int>[] GrassOpts = Opts("Roblox decides", -1, "Off (fastest)", 0, "Near", 100, "Far", 500);
         static readonly KeyValuePair<string, int>[] DetailOpts = Opts("Roblox decides", -1, "Shortest (fastest)", 0, "Medium", 250, "Long", 750);
-        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; Action greet; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
+        Btn updateBtn; Label updateNote; Release found; Btn insanity; Tint tint; bool updating; int ticks; Action greet; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
         ComboBox cTex, cMsaa, cGrass, cDetail, cRender, cLevel, cLight; bool showing;
         CheckBox kFlags, kPower, kMode, kRec, kGpu;
 
@@ -193,6 +193,7 @@ namespace Tidewake
             side.Controls.Add(sideNote);
             overlay = new Overlay(cfg);
             WindowsTweaks.PowerRestore(cfg);   // in case the last session ended early
+            tint = new Tint(cfg, new WindowsColour()); try { tint.Restore(); } catch (Exception) { }
             BuildPlay(pages["Play"]); BuildPerf(pages["Performance"]); BuildFlags(pages["FastFlags"]); BuildNet(pages["Connection"]); BuildModules(pages["Modules"]);
             var apps = new Panel { Bounds = Ui.R(180, 0, 680, 590), Visible = false, BackColor = Ui.Bg }; Controls.Add(apps); pages["Apps"] = apps; BuildApps(apps);
             BuildKeys(pages["Keys"]); BuildMacros(pages["Macros"]); BuildJoin(pages["Auto join"]); BuildSettings(pages["Settings"]);
@@ -208,7 +209,8 @@ namespace Tidewake
             follow.Start();
             FormClosing += (o, e) =>
             {
-                try { UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4); } catch (Exception) { }
+                try { UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4); UnregisterHotKey(Handle, 5); } catch (Exception) { }
+                try { tint.Restore(); } catch (Exception) { }
                 overlay.Save(); menuView.SaveNotes(); WindowsTweaks.PowerRestore(cfg); if (tray != null) tray.Dispose();
             };
         }
@@ -405,7 +407,20 @@ namespace Tidewake
             cLight = C(p, "Lighting", 154, FlagList.Lighting);
             cLevel.SelectedIndexChanged += (o, e) => { if (showing) return; FlagList.SetLevel(cfg.FlagItems, cLevel.SelectedIndex); LevelChanged(); };
             cLight.SelectedIndexChanged += (o, e) => { if (showing) return; FlagList.SetLighting(cfg.FlagItems, cLight.SelectedIndex); LevelChanged(); };
-            kFlags = K("Use these graphics settings", 32, 188); p.Controls.Add(kFlags);
+            insanity = new Btn("", false) { Bounds = Ui.R(506, 121, 142, 30) }; insanity.Click += (o, e) => ToggleInsanity();
+            ComboBox power = D(506, 156, 142, TintMath.Names); power.AccessibleName = "Insanity mode strength"; power.SelectedIndex = Math.Max(0, Math.Min(2, cfg.InsanityStrength));
+            power.SelectedIndexChanged += (o, e) => { cfg.InsanityStrength = power.SelectedIndex; cfg.Save(); };
+            ComboBox insKey = D(506, 188, 142, new[] { "Key: none" }.Concat(Hotkeys.Select(k => "Key: " + k)).ToArray()); insKey.AccessibleName = "Insanity mode key";
+            insKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.InsanityKey) + 1;
+            insKey.SelectedIndexChanged += (o, e) =>
+            {
+                string k = insKey.SelectedIndex > 0 ? Hotkeys[insKey.SelectedIndex - 1] : null;
+                if (k == cfg.InsanityKey) return;
+                if (cfg.KeyTaken(k, cfg.InsanityKey)) { perfStatus.Text = "Tidewake already uses that key. Choose another one."; insKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.InsanityKey) + 1; return; }
+                cfg.InsanityKey = k; cfg.Save(); BindKeys(); perfStatus.Text = k == null ? "No key switches insanity mode now." : k + " switches insanity mode in game.";
+            };
+            p.Controls.Add(insanity); p.Controls.Add(power); p.Controls.Add(insKey); ShowInsanity();
+            kFlags = K("Use these graphics settings", 32, 188); kFlags.Width = Ui.S(440); p.Controls.Add(kFlags);
             cTex = C(p, "Texture quality", 218, TextureOpts.Select(o => o.Key));
             cMsaa = C(p, "Edge smoothing", 248, MsaaOpts.Select(o => o.Key));
             cGrass = C(p, "Grass", 278, GrassOpts.Select(o => o.Key));
@@ -446,6 +461,29 @@ namespace Tidewake
         }
 
         static void Pick(ComboBox c, KeyValuePair<string, int>[] o, int v) { c.SelectedIndex = Math.Max(0, Array.FindIndex(o, k => k.Value == v)); }
+
+        void ShowInsanity() { insanity.Text = cfg.InsanityMode ? "Insanity mode: on" : "Insanity mode: off"; insanity.Active = cfg.InsanityMode; insanity.Invalidate(); }
+
+        void ToggleInsanity()
+        {
+            cfg.InsanityMode = !cfg.InsanityMode; cfg.Save(); tint.Retry(); UpdateTint(); ShowInsanity();
+            perfStatus.Text = tint.Failed ? "Windows doesn't allow colour changes on this screen. HDR can cause that." :
+                cfg.InsanityMode ? "Cancels the blue tint while Roblox is in front. For lag, keep Roblox's graphics level at 5 or lower." : "Your normal colours are back.";
+            Rectangle? g = GameWindow.Area(); if (g.HasValue && !inGame) hint.Say(tint.Failed ? "Insanity mode doesn't work on this screen" : cfg.InsanityMode ? "Insanity mode on" : "Insanity mode off", g.Value, 3);
+        }
+
+        // Only while Roblox or Tidewake's own windows over it are in front.
+        void UpdateTint()
+        {
+            string screen = null;
+            if (cfg.InsanityMode)
+            {
+                Rectangle? g = GameWindow.Area(); Front f = g.HasValue ? GameWindow.InFront() : Front.Other;
+                if (f == Front.Unknown) return;
+                if (g.HasValue && (f == Front.Game || (f == Front.Tidewake && (inGame || overlay.Visible)))) screen = Screen.FromRectangle(g.Value).DeviceName;
+            }
+            tint.Update(screen);
+        }
 
         void LevelChanged() { FillFlags(); perfStatus.Text = SaveFlags(); }
 
@@ -876,7 +914,7 @@ namespace Tidewake
             {
                 string k = setKey.SelectedIndex > 0 ? Hotkeys[setKey.SelectedIndex - 1] : null;
                 if (k == cfg.SetKey) return;
-                if (k != null && (k == cfg.Hotkey || k == cfg.MenuHotkey || k == cfg.JoinKey)) { note.Text = "Tidewake already uses that key. Choose another one."; setKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.SetKey) + 1; return; }
+                if (cfg.KeyTaken(k, cfg.SetKey)) { note.Text = "Tidewake already uses that key. Choose another one."; setKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.SetKey) + 1; return; }
                 cfg.SetKey = k; cfg.Save(); BindKeys(); note.Text = k == null ? "No key switches sets now." : k + " switches to the next macro set, also in game.";
             };
             var add = new Btn("Add", true) { Bounds = Ui.R(544, 171, 98, 32) };
@@ -910,7 +948,7 @@ namespace Tidewake
             {
                 string k = (string)key.SelectedItem;
                 if (k == cfg.JoinKey) return;
-                if (k == cfg.Hotkey || k == cfg.MenuHotkey || k == cfg.SetKey) { msg.Text = "Tidewake already uses that key. Choose another one."; key.SelectedItem = cfg.JoinKey; return; }
+                if (cfg.KeyTaken(k, cfg.JoinKey)) { msg.Text = "Tidewake already uses that key. Choose another one."; key.SelectedItem = cfg.JoinKey; return; }
                 cfg.JoinKey = k; cfg.Save(); msg.Text = "Saved."; BindKeys();
             };
             every.SelectedIndexChanged += (o, e) => { cfg.JoinEveryMs = (every.SelectedIndex + 1) * 1000; cfg.Save(); };
@@ -1084,7 +1122,7 @@ namespace Tidewake
             EventHandler changed = (o, e) =>
             {
                 string a = (string)menu.SelectedItem, b = (string)wiki.SelectedItem;
-                if (a == b || a == cfg.JoinKey || b == cfg.JoinKey || a == cfg.SetKey || b == cfg.SetKey)
+                if (a == b || a == cfg.JoinKey || b == cfg.JoinKey || a == cfg.SetKey || b == cfg.SetKey || a == cfg.InsanityKey || b == cfg.InsanityKey)
                 {
                     hotkeyMsg.Text = "That key is already used by Tidewake. Choose another one.";
                     menu.SelectedItem = cfg.MenuHotkey; wiki.SelectedItem = cfg.Hotkey; return;
@@ -1218,6 +1256,7 @@ namespace Tidewake
 
         void FollowGame()
         {
+            if (cfg.InsanityMode) { try { UpdateTint(); } catch (Exception) { } }
             if (!inGame && !overlay.Visible) return;
             Front front = GameWindow.InFront(); Rectangle? game = GameWindow.Area();
             overlay.Follow(front, game);
@@ -1253,11 +1292,12 @@ namespace Tidewake
             try
             {
                 string busy = "";
-                UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4);
+                UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4); UnregisterHotKey(Handle, 5);
                 if (!RegisterHotKey(Handle, 1, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.Hotkey))) busy += cfg.Hotkey + " ";
                 if (!RegisterHotKey(Handle, 2, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.MenuHotkey))) busy += cfg.MenuHotkey + " ";
                 if (!RegisterHotKey(Handle, 3, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.JoinKey))) busy += cfg.JoinKey + " ";
-                if (cfg.SetKey != null && !RegisterHotKey(Handle, 4, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.SetKey))) busy += cfg.SetKey;
+                if (cfg.SetKey != null && !RegisterHotKey(Handle, 4, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.SetKey))) busy += cfg.SetKey + " ";
+                if (cfg.InsanityKey != null && !RegisterHotKey(Handle, 5, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.InsanityKey))) busy += cfg.InsanityKey;
                 if (busy != "") MessageBox.Show("Another program is using: " + busy.Trim() + ". Choose a different key in Settings, Macros or Auto join.", "Tidewake");
             }
             catch (EntryPointNotFoundException) { }
@@ -1266,11 +1306,13 @@ namespace Tidewake
 
         protected override void WndProc(ref Message m)
         {
+            if ((m.Msg == 0x0011 || m.Msg == 0x0016) && tint != null) try { tint.Restore(); } catch (Exception) { }     // Windows is shutting down
             if (m.Msg == 0x0312)
             {
                 if (m.WParam.ToInt32() == 1 && overlay != null) { CloseMenu(false); overlay.Toggle(); }
                 if (m.WParam.ToInt32() == 3) ToggleJoin();
                 if (m.WParam.ToInt32() == 4 && macroList != null) NextSet();
+                if (m.WParam.ToInt32() == 5 && insanity != null) ToggleInsanity();
                 if (m.WParam.ToInt32() == 2 && menuView != null) ToggleMenu();
             }
             if (showMessage != 0 && m.Msg == (int)showMessage) ShowDesktop();

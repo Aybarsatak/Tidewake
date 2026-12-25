@@ -43,6 +43,10 @@ namespace Tidewake
         public string JoinKey { get; set; }
         public string SwapMode { get; set; }    // "Before", "After", "Both" or null
         public bool SilentTwice { get; set; }   // 2x: do the move, swap, do it again
+        public bool InsanityMode { get; set; }
+        public int InsanityStrength { get; set; }    // 0 light, 1 medium, 2 strong
+        public string InsanityKey { get; set; }
+        public string ScreenBackup { get; set; }     // original monitor colours while the correction is on
         public bool RegionNotice { get; set; }
         public int PingLimit { get; set; }
         public string FlowKey { get; set; }     // toolbar number of Silentheart's Flow State, or null
@@ -84,7 +88,7 @@ namespace Tidewake
             Modules = new List<WebModule>();
             RegistryBackup = new Dictionary<string, string>();
             Flags.Preset(this, "Balanced");
-            FlagsOn = false; CloseOnLeave = true; NoBackground = true; RegionNotice = true; PingLimit = 100; AutoUpdate = true;
+            FlagsOn = false; CloseOnLeave = true; NoBackground = true; RegionNotice = true; PingLimit = 100; InsanityStrength = 1; AutoUpdate = true;
             PowerPlan = GameMode = NoRecording = FastGpu = true;
         }
 
@@ -133,6 +137,7 @@ namespace Tidewake
                 s.FeintOn = false;
             }
             if (s.SetKey == s.Hotkey || s.SetKey == s.MenuHotkey || s.SetKey == s.JoinKey) s.SetKey = null;
+            if (s.InsanityKey == s.Hotkey || s.InsanityKey == s.MenuHotkey || s.InsanityKey == s.JoinKey || s.InsanityKey == s.SetKey) s.InsanityKey = null;
             if (s.Modules == null) s.Modules = new List<WebModule>();
             // Earlier versions opened the wiki's website; use the built-in reader instead.
             foreach (WebModule m in s.Modules)
@@ -146,6 +151,12 @@ namespace Tidewake
                 s.BuilderAdded = true;
             }
             return s;
+        }
+
+        // True if one of Tidewake's own hotkeys already uses this key.
+        public bool KeyTaken(string key, string current)
+        {
+            return key != null && key != current && new[] { Hotkey, MenuHotkey, JoinKey, SetKey, InsanityKey }.Contains(key);
         }
 
         public void ChooseSet(int index)

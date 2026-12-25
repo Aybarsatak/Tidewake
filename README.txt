@@ -21,6 +21,7 @@ IF SOMETHING IS WRONG
 - Overlay hidden behind the game: press Alt+Enter in Roblox to change the fullscreen mode.
 - The wiki doesn't load: keep the "wiki" folder next to Tidewake.exe.
 - Wiki tab says it can't be shown: install Microsoft Edge WebView2 Runtime.
+- Screen colours look yellow: turn off Insanity mode on the Performance page, or open Tidewake once.
 - Game looks wrong or crashes: Performance > Undo everything, then restart Roblox.
 - Roblox from the Microsoft Store isn't supported for FastFlags. Use the version from roblox.com.
 
