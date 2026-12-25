@@ -1,5 +1,5 @@
 // Macros, kept to what a player can do by hand (Deepwoken rulebook 1.1.1):
-//  - Your own macros: one press runs up to four inputs once. No repeats, no loops, no reading the game.
+//  - Your own macros: one press runs up to ten inputs once. No repeats, no loops, no reading the game.
 //  - Join retry: clicks the server under your mouse, closes Roblox's "Teleport Failed" box, and tries again.
 //    To find that box it looks at a picture of the middle of the screen. It never reads the game itself.
 using System;
@@ -16,6 +16,8 @@ namespace Tidewake
         public string Trigger { get; set; }
         public List<string> Steps { get; set; }
         public int Pause { get; set; }               // milliseconds between steps, 0 = all at the same time
+        public List<int> Waits { get; set; }         // own wait after each step, or null to use Pause everywhere
+        public int WaitAfter(int step) { return Math.Max(MacroRunner.MinPause, Waits != null && step < Waits.Count ? Waits[step] : Pause); }
         public bool OnlyAfterAttack { get; set; }
         public int AttackWindow { get; set; }        // milliseconds after the click, 0 = the default
         public int Window() { return AttackWindow > 0 ? AttackWindow : MacroRunner.DefaultWindow; }
@@ -23,14 +25,17 @@ namespace Tidewake
 
         public string Text()
         {
-            return Trigger + ":  " + string.Join(Pause == 0 ? " + " : " > ", Steps) + (Pause == 0 ? "" : "  (" + Pause + " ms)") + (OnlyAfterAttack ? "  after M1" : "");
+            var w = Enumerable.Range(0, Math.Max(1, Steps.Count - 1)).Select(i => WaitAfter(i)).Distinct().ToList();
+            return Trigger.Replace("Mouse side button", "Side button") + ":  " + string.Join(Pause == 0 ? " + " : " > ", Steps.Select(k => k == "Left click" ? "M1" : k == "Right click" ? "M2" : k)) +
+                (Pause == 0 ? "" : w.Count > 1 ? "  (own waits)" : "  (" + w[0] + " ms)") + (OnlyAfterAttack ? "  after M1" : "");
         }
         // A key as the last step stays down while you hold the trigger, so parry turns into block. Clicks don't.
         public bool HoldsLast() { return !Steps.Last().EndsWith("click"); }
         public bool Valid()
         {
             return Trigger != null && Steps != null && Steps.Count >= 1 && Steps.Count <= MacroRunner.MaxSteps &&
-                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count) && Steps.Count(k => k == "Left Ctrl") < 2;
+                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count) && Steps.Count(k => k == "Left Ctrl") < 2 &&
+                (Waits == null || Waits.All(v => v >= MacroRunner.MinPause && v <= MacroRunner.MaxWait));
         }
     }
 
@@ -50,8 +55,13 @@ namespace Tidewake
 
     public class MacroRunner
     {
-        public const int MaxSteps = 4, Hold = 20, DefaultWindow = 300, MinPause = 10;      // milliseconds
-        class Run { public Macro M; public bool Skipped; }
+        public const int MaxSteps = 10, LongSteps = 4, MaxWait = 1000, Hold = 20, DefaultWindow = 300, MinPause = 10;      // milliseconds
+        class Run
+        {
+            public Macro M; public bool Skipped, LastDown; public Func<bool> InGame;
+            public bool Long { get { return M.Steps.Count >= LongSteps && M.Pause > 0; } }
+        }
+        volatile bool stop;          // ends a long macro early
         readonly Action<string, bool> send; readonly Action<int> sleep; readonly Func<long> clock;
         readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
         readonly Dictionary<string, Run> held = new Dictionary<string, Run>();
@@ -82,21 +92,23 @@ namespace Tidewake
         {
             Run run; Macro m;
             if (from == "F") blocking = down;
+            // Pressing F or any macro button ends a long macro that is still running, so you can always parry.
+            if (down && !held.ContainsKey(from) && (from == "F" || macros.ContainsKey(from))) stop = true;
             if (!down)
             {
                 plain.Remove(from);
                 if (!held.TryGetValue(from, out run)) return false;
                 held.Remove(from);
-                if (!run.Skipped && run.M.HoldsLast()) { string last = run.M.Steps.Last(); queue.Add(() => send(last, false)); }
+                if (!run.Skipped && run.M.HoldsLast()) { Run r = run; queue.Add(() => { if (r.LastDown) send(r.M.Steps.Last(), false); }); }
                 return true;
             }
             if (held.ContainsKey(from)) return true;          // auto-repeat while holding
             if (plain.Contains(from) || !macros.TryGetValue(from, out m)) return false;
             if (!inGame() || (m.OnlyAfterAttack && clock() - attacked > m.Window())) { plain.Add(from); return false; }
-            run = new Run { M = m, Skipped = queue.Count >= 3 };  // don't pile up when keys are mashed
+            run = new Run { M = m, InGame = inGame, Skipped = queue.Count >= 3 };  // don't pile up when keys are mashed
             held[from] = run;
             attacked = Never;                                     // one click allows one feint, so the next press parries
-            if (!run.Skipped) queue.Add(() => Play(m));
+            if (!run.Skipped) { Run r = run; queue.Add(() => Play(r)); }
             return true;
         }
 
@@ -105,8 +117,18 @@ namespace Tidewake
 
         static bool Modifier(string k) { return k == "Left Ctrl" || k == "Left Shift" || k == "Left Alt"; }
 
-        void Play(Macro m)
+        // Waits in short slices during a long macro. Returns false if it should end here.
+        bool Wait(Run run, int ms)
         {
+            if (!run.Long) { sleep(ms); return true; }
+            for (; ms > 0; ms -= 25) { if (stop) return false; sleep(Math.Min(25, ms)); }
+            return !stop && run.InGame();
+        }
+
+        void Play(Run run)
+        {
+            Macro m = run.M;
+            stop = false;
             // Windows normally rounds short pauses up to about 16 ms, so ask for exact ones during the macro.
             bool exact = false; try { exact = timeBeginPeriod(1) == 0; } catch (Exception) { }
             int n = m.Steps.Count;
@@ -115,15 +137,23 @@ namespace Tidewake
                 foreach (string k in m.Steps) send(k, true);
                 sleep(Hold);
                 for (int i = 0; i < n; i++) if (i < n - 1 || !m.HoldsLast()) send(m.Steps[i], false);
+                run.LastDown = m.HoldsLast();
             }
-            else for (int i = 0; i < n; i++)
+            else
             {
-                if (i > 0) sleep(Math.Max(MinPause, m.Pause));
-                send(m.Steps[i], true); sleep(Hold);
                 // Ctrl, Shift and Alt stay down until the last step is done, like you would hold them.
-                if (i < n - 1 ? !Modifier(m.Steps[i]) : !m.HoldsLast()) send(m.Steps[i], false);
+                var down = new Stack<string>();
+                for (int i = 0; i < n; i++)
+                {
+                    if (i > 0 && !Wait(run, m.WaitAfter(i - 1))) break;
+                    string k = m.Steps[i];
+                    send(k, true); sleep(Hold);
+                    if (i == n - 1 && m.HoldsLast()) run.LastDown = true;
+                    else if (i < n - 1 && Modifier(k)) down.Push(k);
+                    else send(k, false);
+                }
+                while (down.Count > 0) { string k = down.Pop(); if (!run.LastDown || k != m.Steps[n - 1]) send(k, false); }
             }
-            if (m.Pause > 0) for (int i = n - 2; i >= 0; i--) if (Modifier(m.Steps[i]) && m.Steps[i] != m.Steps[n - 1]) send(m.Steps[i], false);
             if (exact) timeEndPeriod(1);
         }
     }

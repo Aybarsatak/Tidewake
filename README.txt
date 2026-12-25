@@ -13,7 +13,7 @@ START
 4. Connection: press Test regions, then pick that region inside Deepwoken.
 5. Play: press Launch Deepwoken. It stays in the tray (by the clock) while you play.
    F7 = the full menu over the game. F8 = wiki at the side. Change both in Settings.
-   F6 = keep trying to join a full server (mouse on the server). See Macros.
+   F6 = keep trying to join a full server (mouse on the server). See Auto join.
    Drag the left edge of the side panel to change its width.
 
 IF SOMETHING IS WRONG

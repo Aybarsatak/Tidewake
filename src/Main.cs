@@ -141,7 +141,7 @@ namespace Tidewake
         static readonly KeyValuePair<string, int>[] MsaaOpts = Opts("Roblox decides", 0, "Off (fastest)", 1, "2x", 2, "4x", 4);
         static readonly KeyValuePair<string, int>[] GrassOpts = Opts("Roblox decides", -1, "Off (fastest)", 0, "Near", 100, "Far", 500);
         static readonly KeyValuePair<string, int>[] DetailOpts = Opts("Roblox decides", -1, "Shortest (fastest)", 0, "Medium", 250, "Long", 750);
-        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
+        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; Action greet; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
         ComboBox cTex, cMsaa, cGrass, cDetail, cRender, cLevel, cLight; bool showing;
         CheckBox kFlags, kPower, kMode, kRec, kGpu;
 
@@ -179,7 +179,7 @@ namespace Tidewake
             x.Click += (o, e) => { if (inGame) CloseMenu(true); else Close(); };
             Controls.Add(min); Controls.Add(x);
             int y = 96;
-            foreach (string n in new[] { "Play", "Wiki", "Performance", "FastFlags", "Connection", "Keys", "Macros", "Modules", "Settings" })
+            foreach (string n in new[] { "Play", "Wiki", "Performance", "FastFlags", "Connection", "Keys", "Macros", "Auto join", "Modules", "Settings" })
             {
                 string name = n;
                 var b = new Btn(n, false) { Bounds = Ui.R(12, y, 156, 38) };
@@ -188,13 +188,13 @@ namespace Tidewake
                 var p = new Panel { Bounds = Ui.R(180, 0, 680, 590), Visible = false, BackColor = Ui.Bg };
                 Controls.Add(p); pages[n] = p;
             }
-            sideNote = L("Version " + Updater.Current.ToString(2), 20, 536, 150, 44, Ui.Small, Ui.Muted);
+            sideNote = L("Version " + Updater.Current.ToString(2), 20, 542, 150, 44, Ui.Small, Ui.Muted);
             sideNote.Cursor = Cursors.Hand; sideNote.Click += (o, e) => Go("Settings");
             side.Controls.Add(sideNote);
             overlay = new Overlay(cfg);
             WindowsTweaks.PowerRestore(cfg);   // in case the last session ended early
             BuildPlay(pages["Play"]); BuildPerf(pages["Performance"]); BuildFlags(pages["FastFlags"]); BuildNet(pages["Connection"]); BuildModules(pages["Modules"]);
-            BuildKeys(pages["Keys"]); BuildMacros(pages["Macros"]); BuildSettings(pages["Settings"]);
+            BuildKeys(pages["Keys"]); BuildMacros(pages["Macros"]); BuildJoin(pages["Auto join"]); BuildSettings(pages["Settings"]);
             menuView = new ModuleView(cfg, null); pages["Wiki"].Padding = new Padding(0, Ui.S(40), 0, 0); pages["Wiki"].Controls.Add(menuView);
             shade.Click += (o, e) => CloseMenu(true);
             MakeTray();
@@ -241,10 +241,10 @@ namespace Tidewake
             p.Controls.Add(quit);
             p.Controls.Add(L("Gank won, returning to MCK HQ", 32, 148, 610, 26, Ui.Big, Ui.Accent));
             Label praise = L("", 32, 176, 460, 24, Ui.Body, Ui.Text);
-            Action greet = () => praise.Text = "You're a godly ganker, " + cfg.Player();
+            greet = () => praise.Text = "You're a godly ganker, " + cfg.Player();
             greet();
             var rename = new Btn("Change name", false) { Bounds = Ui.R(500, 172, 116, 30) };
-            rename.Click += (o, e) => { string n = Ask.For(this, "Your name", cfg.Player(), 20); if (n != null) { cfg.PlayerName = n.Trim(); cfg.Save(); greet(); } };
+            rename.Click += (o, e) => { string n = Ask.For(this, "Your name", cfg.Player(), 20); if (n != null) { cfg.PlayerName = n.Trim() == "" ? null : n.Trim(); cfg.Save(); greet(); } };
             p.Controls.Add(praise); p.Controls.Add(rename);
             playStatus = L("", 32, 216, 610, 136, Ui.Body, Ui.Text);
             p.Controls.Add(playStatus);
@@ -257,6 +257,7 @@ namespace Tidewake
 
         void RefreshPlay()
         {
+            greet();
             int n = Roblox.InstallFolders().Count;
             playStatus.Text =
                 (n > 0 ? "Roblox: found" : "Roblox: not found in the usual folders. Launching may still work.") + "\r\n\r\n" +
@@ -758,18 +759,31 @@ namespace Tidewake
             p.Controls.AddRange(new Control[] { setBox, newSet, nameSet, delSet, setKey });
             p.Controls.Add(L("Start from", 32, 78, 90, 26, Ui.Body, Ui.Muted));
             p.Controls.Add(L("When I press", 32, 154, 230, 22, Ui.Small, Ui.Muted));
-            p.Controls.Add(L("Pause between", 282, 154, 200, 22, Ui.Small, Ui.Muted));
-            p.Controls.Add(L("Then send, in this order", 32, 212, 400, 22, Ui.Small, Ui.Muted));
-            int[] pauses = { 0, 10, 20, 30, 50, 75, 100, 150, 200 };
+            p.Controls.Add(L("Wait between buttons", 282, 154, 240, 22, Ui.Small, Ui.Muted));
+            p.Controls.Add(L("Then send, in this order. The box below each button is the wait after it.", 32, 210, 616, 22, Ui.Small, Ui.Muted));
+            int[] pauses = { 0, 10, 20, 30, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 };
             ComboBox trigger = D(32, 174, 236, Remap.Sources);
             ComboBox pause = D(282, 174, 150, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
-            var steps = new ComboBox[MacroRunner.MaxSteps];
-            for (int i = 0; i < steps.Length; i++) { steps[i] = D(32 + i * 154, 234, 146, new[] { "-" }.Concat(Remap.Targets).ToArray()); steps[i].SelectedIndex = 0; p.Controls.Add(steps[i]); }
-            CheckBox only = K("Only if I clicked M1 in the last", 32, 268); only.Width = Ui.S(236);
+            var steps = new ComboBox[MacroRunner.MaxSteps]; var waits = new ComboBox[MacroRunner.MaxSteps];
+            Action shade2 = () =>
+            {
+                for (int i = 0; i < steps.Length; i++)
+                    waits[i].Visible = pause.SelectedIndex > 0 && steps[i].SelectedIndex > 0 && steps.Skip(i + 1).Any(c => c.SelectedIndex > 0);
+            };
+            for (int i = 0; i < steps.Length; i++)
+            {
+                int cx = 32 + i % 5 * 124, cy = 232 + i / 5 * 64;
+                steps[i] = D(cx, cy, 116, new[] { "-" }.Concat(Remap.Targets).ToArray()); steps[i].SelectedIndex = 0; steps[i].AccessibleName = "Button " + (i + 1);
+                waits[i] = D(cx, cy + 28, 116, pauses.Skip(1).Select(v => v + " ms").ToArray()); waits[i].SelectedIndex = 1; waits[i].AccessibleName = "Wait after button " + (i + 1);
+                p.Controls.Add(steps[i]); p.Controls.Add(waits[i]);
+            }
+            pause.SelectedIndexChanged += (o, e) => { if (pause.SelectedIndex > 0) foreach (ComboBox w in waits) w.SelectedIndex = pause.SelectedIndex - 1; shade2(); };
+            foreach (ComboBox c in steps) c.SelectedIndexChanged += (o, e) => shade2();
+            CheckBox only = K("Only if I clicked M1 in the last", 32, 366); only.Width = Ui.S(236);
             int[] windows = { 150, 200, 250, 300, 400, 500, 700 };
-            ComboBox window = D(272, 266, 100, windows.Select(v => v + " ms").ToArray()); window.SelectedIndex = 3;
-            p.Controls.Add(window); p.Controls.Add(L("Otherwise the key works normally.", 384, 270, 264, 24, Ui.Small, Ui.Muted));
-            Label note = L("One press runs it once. It also runs while you type in chat.", 32, 298, 616, 24, Ui.Small, Ui.Muted);
+            ComboBox window = D(272, 364, 100, windows.Select(v => v + " ms").ToArray()); window.SelectedIndex = 3;
+            p.Controls.Add(window); p.Controls.Add(L("Otherwise the key works normally.", 384, 368, 264, 24, Ui.Small, Ui.Muted));
+            Label note = L("One press runs it once. It also runs while you type in chat.", 32, 396, 616, 24, Ui.Small, Ui.Muted);
             Action<string, int, string[]> fill = (t, ms, keys) =>
             {
                 trigger.SelectedItem = t; pause.SelectedIndex = Array.IndexOf(pauses, ms); only.Checked = keys.Length == 2 && keys[0] == "Right click"; window.SelectedIndex = 3;
@@ -779,11 +793,17 @@ namespace Tidewake
             foreach (var preset in new[] {
                 Tuple.Create("Feint parry", "F", 20, new[] { "Right click", "F" }),
                 Tuple.Create("Dodge cancel M1", Remap.Sources[0], 50, new[] { "Q", "Right click", "Left click" }),
-                Tuple.Create("Roll parry", Remap.Sources[1], 0, new[] { "Q", "F" }) })
+                Tuple.Create("Roll parry", Remap.Sources[1], 0, new[] { "Q", "F" }),
+                Tuple.Create("Swap Mayhem", "Z", 100, new[] { "X", "Q", "Left click", "X", "Q", "Left click" }) })
             {
-                var pr = preset; int bw = pr.Item1.Length > 12 ? 160 : 116;
+                var pr = preset; int bw = pr.Item1.Length > 12 ? 150 : 110;
                 var b = new Btn(pr.Item1, false) { Bounds = Ui.R(bx, 73, bw, 32) }; bx += bw + 8;
-                b.Click += (o, e) => { fill(pr.Item2, pr.Item3, pr.Item4); note.Text = "Choose your key, then press Add."; };
+                b.Click += (o, e) => { fill(pr.Item2, pr.Item3, pr.Item4); note.Text = "Choose your key, then press Add.";
+                    if (pr.Item1 != "Swap Mayhem") return;
+                    int[] own = { 150, 30, 500, 150, 30 };       // swap, dodge, attack, swap, dodge
+                    for (int k = 0; k < own.Length; k++) waits[k].SelectedIndex = Array.IndexOf(pauses, own[k]) - 1;
+                    note.Text = "Swap, Mayhem, swap, Mayhem. Adjust the waits to your weapons, then press Add.";
+                };
                 p.Controls.Add(b);
             }
             p.Controls.Add(L("Silentheart", 32, 116, 90, 26, Ui.Body, Ui.Muted));
@@ -823,22 +843,28 @@ namespace Tidewake
             {
                 var m = new Macro { Trigger = (string)trigger.SelectedItem, Pause = pauses[pause.SelectedIndex], OnlyAfterAttack = only.Checked, AttackWindow = windows[window.SelectedIndex], Enabled = true,
                     Steps = steps.Select(c => (string)c.SelectedItem).Where(v => v != "-").ToList() };
+                if (m.Pause > 0) m.Waits = Enumerable.Range(0, steps.Length).Where(k => steps[k].SelectedIndex > 0).Select(k => pauses[waits[k].SelectedIndex + 1]).ToList();
                 if (m.Steps.Count == 0) { note.Text = "Choose at least one button to send."; return; }
-                if (!m.Valid()) { note.Text = "The same button can't be sent twice at the same time. Choose a pause."; return; }
+                if (!m.Valid()) { note.Text = m.Pause == 0 ? "The same button can't be sent twice at the same time. Choose a wait." : "Left Ctrl can only be used once in a macro."; return; }
                 bool replaced = cfg.Macros.RemoveAll(q => q.Trigger == m.Trigger) > 0;
                 cfg.Macros.Add(m); SaveKeys(); FillMacros();
                 note.Text = replaced ? "Replaced the macro on that key." : "Added. To change it, add the same key again.";
             };
-            macroList = new Panel { Bounds = Ui.R(32, 326, 616, 108), AutoScroll = true, BackColor = Ui.Bg };
+            macroList = new Panel { Bounds = Ui.R(32, 424, 616, 152), AutoScroll = true, BackColor = Ui.Bg };
             p.Controls.AddRange(new Control[] { trigger, pause, only, note, add, macroList });
             FillMacros(); FillSets();
+        }
 
-            p.Controls.Add(L("Join a full server", 32, 446, 400, 26, Ui.Big, Ui.Text));
-            p.Controls.Add(L("Start and stop key", 32, 482, 140, 26, Ui.Body, Ui.Text));
-            p.Controls.Add(L("Retry after", 330, 482, 100, 26, Ui.Body, Ui.Text));
-            ComboBox key = D(178, 478, 120, Hotkeys), every = D(432, 478, 130, new[] { "1 second", "2 seconds", "3 seconds" });
+        // ---------- Auto join ----------
+        void BuildJoin(Panel p)
+        {
+            p.Controls.Add(L("Auto join", 32, 28, 600, 36, Ui.Head, Ui.Text));
+            p.Controls.Add(L("Keeps trying to join a full server for you.", 32, 72, 616, 26, Ui.Body, Ui.Muted));
+            p.Controls.Add(L("Start and stop key", 32, 120, 220, 26, Ui.Body, Ui.Text));
+            p.Controls.Add(L("Retry after", 32, 160, 220, 26, Ui.Body, Ui.Text));
+            ComboBox key = D(262, 116, 130, Hotkeys), every = D(262, 156, 130, new[] { "1 second", "2 seconds", "3 seconds" });
             key.SelectedItem = cfg.JoinKey; every.SelectedIndex = Math.Max(0, Math.Min(2, cfg.JoinEveryMs / 1000 - 1));
-            Label msg = L("Put your mouse on a server and press the key. If it's full, Tidewake presses Ok and tries the same spot again. It stops when you join, move the mouse, leave Roblox, or after 10 minutes.", 32, 516, 616, 50, Ui.Small, Ui.Muted);
+            Label msg = L("Put your mouse on a server and press the key. If it's full, Tidewake presses Ok and tries the same spot again. It stops when you join, move the mouse, leave Roblox, or after 10 minutes.", 32, 204, 616, 70, Ui.Body, Ui.Muted);
             key.SelectedIndexChanged += (o, e) =>
             {
                 string k = (string)key.SelectedItem;
@@ -1157,7 +1183,7 @@ namespace Tidewake
                 if (!RegisterHotKey(Handle, 2, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.MenuHotkey))) busy += cfg.MenuHotkey + " ";
                 if (!RegisterHotKey(Handle, 3, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.JoinKey))) busy += cfg.JoinKey + " ";
                 if (cfg.SetKey != null && !RegisterHotKey(Handle, 4, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.SetKey))) busy += cfg.SetKey;
-                if (busy != "") MessageBox.Show("Another program is using: " + busy.Trim() + ". Choose a different key in Settings or Macros.", "Tidewake");
+                if (busy != "") MessageBox.Show("Another program is using: " + busy.Trim() + ". Choose a different key in Settings, Macros or Auto join.", "Tidewake");
             }
             catch (EntryPointNotFoundException) { }
             catch (DllNotFoundException) { }

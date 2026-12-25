@@ -150,7 +150,7 @@ namespace Tidewake
             Macros = MacroSets[ActiveSet].Macros;
         }
 
-        public string Player() { return string.IsNullOrWhiteSpace(PlayerName) ? Environment.UserName : PlayerName.Trim(); }
+        public string Player() { return !string.IsNullOrWhiteSpace(PlayerName) ? PlayerName.Trim() : Roblox.Username() ?? Environment.UserName; }
 
         public void Save()
         {
@@ -191,6 +191,25 @@ namespace Tidewake
                 catch (Exception) { }
             }
             return found;
+        }
+
+        // The name of the account that is signed in to Roblox on this PC, or null.
+        // Looks for that one entry only. The login is kept in a different file, which is never opened.
+        public static string Username()
+        {
+            try
+            {
+                string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "LocalStorage", "appStorage.json");
+                if (!File.Exists(f)) return null;
+                using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) return FindName(r.ReadToEnd());
+            }
+            catch (Exception) { return null; }
+        }
+
+        public static string FindName(string text)
+        {
+            Match m = Regex.Match(text ?? "", "\\\\?\"Username\\\\?\"\\s*:\\s*\\\\?\"([A-Za-z0-9_]{3,20})\\\\?\"");
+            return m.Success ? m.Groups[1].Value : null;
         }
 
         public static bool IsRunning()
