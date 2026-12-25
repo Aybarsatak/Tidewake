@@ -44,7 +44,7 @@ namespace Tidewake
         public string SwapMode { get; set; }    // "Before", "After", "Both" or null
         public bool SilentTwice { get; set; }   // 2x: do the move, swap, do it again
         public bool InsanityMode { get; set; }
-        public int InsanityStrength { get; set; }    // 0 light, 1 medium, 2 strong
+        public int InsanityStrength { get; set; }    // how much brighter: 0 low, 1 medium, 2 high
         public string InsanityKey { get; set; }
         public string ScreenBackup { get; set; }     // original monitor colours while the correction is on
         public bool RegionNotice { get; set; }
