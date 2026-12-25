@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Tidewake
 {
@@ -34,6 +35,31 @@ namespace Tidewake
             if (gone >= WarnAfter && !warned) { warned = true; return LeaveStep.Warn; }
             return LeaveStep.None;
         }
+    }
+
+    // Tells an open Roblox window apart from one that only sits in the tray.
+    public class RobloxState
+    {
+        public const int Settle = 5, Background = 30;       // seconds without a window
+        DateTime? bare; bool had;
+
+        // Roblox can lose its window for a moment while loading, so that alone doesn't count as closed.
+        public bool Open(DateTime now, bool process, bool window)
+        {
+            if (window) { had = true; bare = null; return true; }
+            if (!process) { had = false; bare = null; return false; }
+            if (bare == null) bare = now;
+            if ((now - bare.Value).TotalSeconds >= Settle) had = false;
+            return had;
+        }
+
+        // True once per half minute while Roblox runs without a window. Call after Open.
+        public bool InBackground(DateTime now)
+        {
+            if (bare == null || (now - bare.Value).TotalSeconds < Background) return false;
+            bare = now; return true;
+        }
+        public void Reset() { bare = null; had = false; }
     }
 
     public static class RobloxExit
@@ -94,6 +120,25 @@ namespace Tidewake
                 if (!loopback && ids.Contains(BitConverter.ToInt32(b, o + pidAt))) ports.Add(b[o + pidAt - 4] * 256 + b[o + pidAt - 3]);
             }
             return ports;
+        }
+
+        public static bool Updating()
+        {
+            foreach (string n in new[] { "RobloxPlayerInstaller", "RobloxPlayerLauncher" })
+            {
+                Process[] ps = Process.GetProcessesByName(n);
+                foreach (Process p in ps) p.Dispose();
+                if (ps.Length > 0) return true;
+            }
+            return false;
+        }
+
+        // Closes every Roblox, politely first if it has a window. Returns false if Windows wouldn't end it.
+        public static bool CloseAll(bool polite)
+        {
+            if (polite) { Ask(); for (int i = 0; i < 20 && Roblox.IsRunning(); i++) Thread.Sleep(200); }
+            for (int i = 0; i < 25 && Roblox.IsRunning(); i++) { if (i % 10 == 0) Force(); Thread.Sleep(200); }
+            return !Roblox.IsRunning();
         }
 
         public static void Ask() { Each(p => p.CloseMainWindow()); }

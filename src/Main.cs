@@ -113,7 +113,8 @@ namespace Tidewake
         Label hotkeyMsg;
         Btn launch;
         List<Region> regions = Net.Regions();
-        bool sawGame, launching, inGame, ours; DateTime? askedToClose;
+        readonly RobloxState state = new RobloxState();
+        bool sawGame, launching, closing, inGame, ours; DateTime? askedToClose;
         JoinRetry join; DateTime nextLook; volatile bool joinBusy; readonly Timer joinTimer = new Timer { Interval = 100 };
         readonly LeaveWatch leave = new LeaveWatch(); DateTime launched; Point desktop;
 
@@ -238,13 +239,31 @@ namespace Tidewake
                 "In game: " + cfg.MenuHotkey + " opens this menu, " + cfg.Hotkey + " opens the wiki at the side.";
         }
 
-        void Launch()
+        static bool RobloxOpen() { return GameWindow.Find() != IntPtr.Zero; }
+
+        async void Launch()
         {
+            if (launching || closing) return;
             if (Roblox.IsRunning())
             {
-                MessageBox.Show(this, "Roblox is already open. Close it first so your settings load.", "Tidewake");
-                return;
+                // A Roblox in the tray would swallow the launch and keep old settings, so it has to go first.
+                bool window = RobloxOpen();
+                if (window && MessageBox.Show(this, "Roblox is already open. Close it and launch Deepwoken?\n\nIf you're in a game, you'll leave it.", "Tidewake", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                closing = true; launch.Enabled = false; launch.Text = "Closing old Roblox...";
+                bool gone = await Task.Run(() => RobloxExit.CloseAll(window));
+                closing = false; if (IsDisposed) return;
+                LaunchDone(); askedToClose = null; state.Reset();
+                if (!gone)
+                {
+                    MessageBox.Show(this, "Windows didn't let Tidewake close the Roblox running in the background. End it in Task Manager (Ctrl+Shift+Esc), then launch again.", "Tidewake");
+                    return;
+                }
             }
+            StartGame();
+        }
+
+        void StartGame()
+        {
             try { if (Flags.Wanted(cfg) || cfg.FlagsWritten.Count > 0) { Flags.Sync(Roblox.InstallFolders(), cfg); cfg.Save(); } }
             catch (Exception ex) { MessageBox.Show(this, "The performance settings weren't applied: " + ex.Message, "Tidewake"); }
             try
@@ -262,7 +281,11 @@ namespace Tidewake
 
         void Watch()
         {
-            bool running = Roblox.IsRunning();
+            if (closing) return;
+            bool process = Roblox.IsRunning(), running = state.Open(DateTime.Now, process, process && RobloxOpen());
+            if (!process) askedToClose = null;
+            else if (askedToClose.HasValue && (DateTime.Now - askedToClose.Value).TotalSeconds > 6) { RobloxExit.Force(); askedToClose = DateTime.Now; }
+            else if (cfg.NoBackground && !launching && !running && state.InBackground(DateTime.Now) && !RobloxExit.Updating()) RobloxExit.Force();
             if (++ticks % 10 == 0)
             {
                 // Roblox makes a new folder when it updates, and that one starts without the flags.
@@ -288,7 +311,7 @@ namespace Tidewake
             if (sawGame)
             {
                 // The game closed: put things back and show the launcher again.
-                sawGame = ours = false; askedToClose = null; leave.Reset();
+                sawGame = ours = false; leave.Reset();
                 if (inGame) CloseMenu(false);
                 overlay.Close(false); hint.Hide(); WindowsTweaks.PowerRestore(cfg);
                 Show(); RefreshPlay();
@@ -299,12 +322,7 @@ namespace Tidewake
         // Only for games started from Tidewake, so other Roblox games are left alone.
         void CheckLeave()
         {
-            if (askedToClose.HasValue)
-            {
-                if ((DateTime.Now - askedToClose.Value).TotalSeconds > 6) { RobloxExit.Force(); askedToClose = DateTime.Now; }
-                return;
-            }
-            if (!ours || !cfg.CloseOnLeave) return;
+            if (askedToClose.HasValue || !ours || !cfg.CloseOnLeave) return;
             bool? on = RobloxExit.HasGameConnection();
             if (!on.HasValue) return;
             LeaveStep step = leave.Tick(DateTime.Now, on.Value);
@@ -463,7 +481,7 @@ namespace Tidewake
             try
             {
                 List<string> f = Roblox.InstallFolders(); Flags.Sync(f, cfg);
-                text = f.Count == 0 ? "Saved, but Roblox wasn't found, so the flags aren't written yet." : Roblox.IsRunning() ? "Saved. Restart Roblox to see it." : "Saved. Roblox will use it at the next start.";
+                text = f.Count == 0 ? "Saved, but Roblox wasn't found, so the flags aren't written yet." : RobloxOpen() ? "Saved. Restart Roblox to see it." : "Saved. Roblox will use it at the next start.";
             }
             catch (Exception ex) { text = "Not saved to Roblox: " + ex.Message; }
             cfg.Save();
@@ -885,7 +903,7 @@ namespace Tidewake
             menu.SelectedItem = cfg.MenuHotkey; wiki.SelectedItem = cfg.Hotkey;
             int[] ops = { 100, 90, 80, 70, 60 };
             op.SelectedIndex = Math.Max(0, Array.IndexOf(ops, cfg.OverlayOpacity));
-            hotkeyMsg = L("Each key opens its window over the game. Press it again to go back.", 32, 250, 616, 40, Ui.Small, Ui.Muted);
+            hotkeyMsg = L("Each key opens its window over the game. Press it again to go back.", 32, 246, 616, 24, Ui.Small, Ui.Muted);
             EventHandler changed = (o, e) =>
             {
                 string a = (string)menu.SelectedItem, b = (string)wiki.SelectedItem;
@@ -912,6 +930,9 @@ namespace Tidewake
                     if (d.ShowDialog(this) == DialogResult.OK) { cfg.Accent = Palette.Hex(d.Color); Retheme(); }
             };
             p.Controls.Add(theme); p.Controls.Add(own);
+            CheckBox back = K("Don't let Roblox run in the background", 32, 276); back.Checked = cfg.NoBackground;
+            back.CheckedChanged += (o, e) => { cfg.NoBackground = back.Checked; cfg.Save(); };
+            p.Controls.Add(back);
             CheckBox stop = K("Close Roblox when I leave Deepwoken", 32, 304); stop.Checked = cfg.CloseOnLeave;
             stop.CheckedChanged += (o, e) => { cfg.CloseOnLeave = stop.Checked; leave.Reset(); cfg.Save(); };
             p.Controls.Add(stop);
@@ -946,7 +967,7 @@ namespace Tidewake
                 if (r != null && r.Version > Updater.Current)
                 {
                     found = r; updateBtn.Text = "Install"; note = "Version " + r.Version.ToString(2) + " is available.";
-                    install = quiet && cfg.AutoUpdate && !launching && !Roblox.IsRunning();
+                    install = quiet && cfg.AutoUpdate && !launching && !closing && !RobloxOpen();
                     sideNote.Text = "Version " + r.Version.ToString(2) + " is ready to install"; sideNote.ForeColor = Ui.Accent;
                 }
                 else { if (r != null) sideNote.Text = "Version " + Updater.Current.ToString(2) + "\nUp to date"; note = r == null ? "The latest release has no usable Tidewake.zip." : "You have the latest version, " + Updater.Current.ToString(2) + "."; }
@@ -966,7 +987,7 @@ namespace Tidewake
         async void InstallUpdate()
         {
             if (updating) return;
-            if (launching || Roblox.IsRunning()) { updateNote.Text = "Close Roblox first, then press Install."; return; }
+            if (launching || closing || RobloxOpen()) { updateNote.Text = "Close Roblox first, then press Install."; return; }
             updating = true; updateBtn.Enabled = false; launch.Enabled = false; updateNote.Text = "Downloading version " + found.Version.ToString(2) + "...";
             Release r = found; string token = Updater.Unlock(cfg.UpdateToken), app = AppDomain.CurrentDomain.BaseDirectory;
             string work = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TidewakeUpdate");

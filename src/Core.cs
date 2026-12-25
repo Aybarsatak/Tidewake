@@ -59,6 +59,7 @@ namespace Tidewake
         public bool AutoUpdate { get; set; }
         public string UpdateToken { get; set; }   // encrypted by Windows for this user account
         public bool CloseOnLeave { get; set; }
+        public bool NoBackground { get; set; }
 
         public bool PowerPlan { get; set; }
         public bool GameMode { get; set; }
@@ -75,7 +76,7 @@ namespace Tidewake
             Modules = new List<WebModule>();
             RegistryBackup = new Dictionary<string, string>();
             Flags.Preset(this, "Balanced");
-            FlagsOn = false; CloseOnLeave = true; AutoUpdate = true;
+            FlagsOn = false; CloseOnLeave = true; NoBackground = true; AutoUpdate = true;
             PowerPlan = GameMode = NoRecording = FastGpu = true;
         }
 
