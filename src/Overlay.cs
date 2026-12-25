@@ -139,8 +139,9 @@ namespace Tidewake
         {
             get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20; return c; }   // no focus, no taskbar, click-through
         }
-        public void Say(string text, Rectangle area)
+        public void Say(string text, Rectangle area, int seconds = 6)
         {
+            hide.Interval = seconds * 1000;
             Controls.Clear();
             int w = TextRenderer.MeasureText(text, Ui.Body).Width + Ui.S(40);
             Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Ui.Body, ForeColor = Ui.Text });

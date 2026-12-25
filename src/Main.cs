@@ -132,7 +132,7 @@ namespace Tidewake
         Label hotkeyMsg;
         Btn launch;
         List<Region> regions = Net.Regions();
-        readonly RobloxState state = new RobloxState();
+        readonly RobloxState state = new RobloxState(); readonly ServerLog serverLog = new ServerLog(); bool lookingUp;
         bool sawGame, launching, closing, inGame, ours; DateTime? askedToClose;
         JoinRetry join; DateTime nextLook; volatile bool joinBusy; readonly Timer joinTimer = new Timer { Interval = 100 };
         readonly LeaveWatch leave = new LeaveWatch(); DateTime launched; Point desktop;
@@ -194,6 +194,7 @@ namespace Tidewake
             overlay = new Overlay(cfg);
             WindowsTweaks.PowerRestore(cfg);   // in case the last session ended early
             BuildPlay(pages["Play"]); BuildPerf(pages["Performance"]); BuildFlags(pages["FastFlags"]); BuildNet(pages["Connection"]); BuildModules(pages["Modules"]);
+            var apps = new Panel { Bounds = Ui.R(180, 0, 680, 590), Visible = false, BackColor = Ui.Bg }; Controls.Add(apps); pages["Apps"] = apps; BuildApps(apps);
             BuildKeys(pages["Keys"]); BuildMacros(pages["Macros"]); BuildJoin(pages["Auto join"]); BuildSettings(pages["Settings"]);
             menuView = new ModuleView(cfg, null); pages["Wiki"].Padding = new Padding(0, Ui.S(40), 0, 0); pages["Wiki"].Controls.Add(menuView);
             shade.Click += (o, e) => CloseMenu(true);
@@ -334,6 +335,7 @@ namespace Tidewake
                 }
                 else if ((DateTime.Now - launched).TotalSeconds > 120) LaunchDone();
             }
+            CheckServer(running);
             if (running) { sawGame = true; CheckLeave(); return; }
             if (sawGame)
             {
@@ -344,6 +346,24 @@ namespace Tidewake
                 Show(); RefreshPlay();
             }
             else if (cfg.PowerPlanToRestore != null && (DateTime.Now - launched).TotalMinutes > 5) WindowsTweaks.PowerRestore(cfg);
+        }
+
+        async void CheckServer(bool running)
+        {
+            if (!cfg.RegionNotice || !running || lookingUp) return;
+            string ip = null;
+            try { ip = serverLog.Poll(ServerLog.Folder, DateTime.Now, !ours); } catch (Exception) { }
+            if (ip == null) return;
+            lookingUp = true;
+            ServerPlace place = null; double? ms = null;
+            await Task.Run(() =>
+            {
+                try { place = ServerInfo.Find(ip); } catch (Exception) { }
+                try { PingStats s = Net.PingMany(IPAddress.Parse(ip), 5); if (s.Ok) ms = s.Avg; } catch (Exception) { }
+            });
+            lookingUp = false;
+            Rectangle? g = GameWindow.Area(); string text = ServerInfo.Describe(place, ms, cfg.PingLimit, cfg.BestRegion);
+            if (g.HasValue && text != null && !IsDisposed) hint.Say(text, g.Value, ServerInfo.Bad(place, ms, cfg.PingLimit, cfg.BestRegion) ? 14 : 7);
         }
 
         // Only for games started from Tidewake, so other Roblox games are left alone.
@@ -593,6 +613,12 @@ namespace Tidewake
             netWeb = L("PC to internet: not tested", 32, 442, 616, 24, Ui.Body, Ui.Text);
             verdict = L("Takes about 10 seconds. For lag spikes, run it while they're happening.", 32, 476, 616, 66, Ui.Body, Ui.Muted);
             p.Controls.AddRange(new Control[] { netRouter, netWeb, verdict });
+            CheckBox tell = K("Show the server's region and ping when I join. Warn above", 32, 548); tell.Width = Ui.S(430); tell.Checked = cfg.RegionNotice;
+            tell.CheckedChanged += (o, e) => { cfg.RegionNotice = tell.Checked; cfg.Save(); };
+            int[] limits = { 60, 80, 100, 120, 150, 200 };
+            ComboBox limit = D(470, 546, 100, limits.Select(v => v + " ms").ToArray()); limit.SelectedIndex = Math.Max(0, Array.IndexOf(limits, cfg.PingLimit));
+            limit.SelectedIndexChanged += (o, e) => { cfg.PingLimit = limits[limit.SelectedIndex]; cfg.Save(); };
+            p.Controls.Add(tell); p.Controls.Add(limit);
             c.Click += async (o, e) =>
             {
                 c.Enabled = false; c.Text = "Checking...";
@@ -758,12 +784,12 @@ namespace Tidewake
             };
             p.Controls.AddRange(new Control[] { setBox, newSet, nameSet, delSet, setKey });
             p.Controls.Add(L("Start from", 32, 78, 90, 26, Ui.Body, Ui.Muted));
-            p.Controls.Add(L("When I press", 32, 154, 230, 22, Ui.Small, Ui.Muted));
-            p.Controls.Add(L("Wait between buttons", 282, 154, 240, 22, Ui.Small, Ui.Muted));
+            p.Controls.Add(L("When I press", 32, 154, 190, 22, Ui.Small, Ui.Muted));
+            p.Controls.Add(L("Wait between", 230, 154, 110, 22, Ui.Small, Ui.Muted));
             p.Controls.Add(L("Then send, in this order. The box below each button is the wait after it.", 32, 210, 616, 22, Ui.Small, Ui.Muted));
             int[] pauses = { 0, 10, 20, 30, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 };
-            ComboBox trigger = D(32, 174, 236, Remap.Sources);
-            ComboBox pause = D(282, 174, 150, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
+            ComboBox trigger = D(32, 174, 190, Remap.Sources);
+            ComboBox pause = D(230, 174, 106, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
             var steps = new ComboBox[MacroRunner.MaxSteps]; var waits = new ComboBox[MacroRunner.MaxSteps];
             Action shade2 = () =>
             {
@@ -790,28 +816,39 @@ namespace Tidewake
                 for (int i = 0; i < steps.Length; i++) steps[i].SelectedItem = i < keys.Length ? keys[i] : "-";
             };
             int bx = 122;
+            Action<int[]> own = w => { for (int k = 0; k < w.Length; k++) waits[k].SelectedIndex = Array.IndexOf(pauses, w[k]) - 1; };
+            Func<string[], string> freeKey = first => first.FirstOrDefault(k => !cfg.Macros.Any(q => q.Trigger == k)) ?? first[0];
+            Action lastMove = null;
             foreach (var preset in new[] {
-                Tuple.Create("Feint parry", "F", 20, new[] { "Right click", "F" }),
-                Tuple.Create("Dodge cancel M1", Remap.Sources[0], 50, new[] { "Q", "Right click", "Left click" }),
-                Tuple.Create("Roll parry", Remap.Sources[1], 0, new[] { "Q", "F" }),
-                Tuple.Create("Swap Mayhem", "Z", 100, new[] { "X", "Q", "Left click", "X", "Q", "Left click" }) })
+                Tuple.Create("Feint parry", 86, 20, new[] { "Right click", "F" }),
+                Tuple.Create("Dodge cancel", 98, 50, new[] { "Q", "Right click", "Left click" }),
+                Tuple.Create("Roll parry", 78, 0, new[] { "Q", "F" }),
+                Tuple.Create("Golden Tongue", 112, 100, new[] { "Chat key", "E", "Enter" }),
+                Tuple.Create("Leave game", 94, 150, new[] { "Esc", "L", "Enter" }) })
             {
-                var pr = preset; int bw = pr.Item1.Length > 12 ? 150 : 110;
-                var b = new Btn(pr.Item1, false) { Bounds = Ui.R(bx, 73, bw, 32) }; bx += bw + 8;
-                b.Click += (o, e) => { fill(pr.Item2, pr.Item3, pr.Item4); note.Text = "Choose your key, then press Add.";
-                    if (pr.Item1 != "Swap Mayhem") return;
-                    int[] own = { 150, 30, 500, 150, 30 };       // swap, dodge, attack, swap, dodge
-                    for (int k = 0; k < own.Length; k++) waits[k].SelectedIndex = Array.IndexOf(pauses, own[k]) - 1;
-                    note.Text = "Swap, Mayhem, swap, Mayhem. Adjust the waits to your weapons, then press Add.";
+                var pr = preset;
+                var b = new Btn(pr.Item1, false) { Bounds = Ui.R(bx, 73, pr.Item2, 32) }; bx += pr.Item2 + 8;
+                b.Click += (o, e) =>
+                {
+                    lastMove = null;
+                    string t = pr.Item1 == "Feint parry" ? "F" : pr.Item1 == "Leave game" ? freeKey(new[] { "Delete", "Page Down", "Page Up" }) : freeKey(new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" });
+                    fill(t, pr.Item3, pr.Item4);
+                    note.Text = pr.Item1 == "Golden Tongue" ? "Writes one letter in chat. Others can see it. Choose your key, then press Add." :
+                        pr.Item1 == "Leave game" ? "Leaves straight away, also in a fight. Choose your key, then press Add." : "Choose your key, then press Add.";
                 };
                 p.Controls.Add(b);
             }
             p.Controls.Add(L("Silentheart", 32, 116, 90, 26, Ui.Body, Ui.Muted));
             string[] numbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" };
-            ComboBox flow = D(556, 113, 92, new[] { "No Flow" }.Concat(numbers.Select(v => "Flow: " + v)).ToArray());
+            p.Controls.Add(L("Swap (X)", 344, 154, 90, 22, Ui.Small, Ui.Muted)); p.Controls.Add(L("Flow State", 446, 154, 90, 22, Ui.Small, Ui.Muted));
+            string[] swaps = { "Before", "After", "Both" };
+            ComboBox swap = D(344, 174, 94, new[] { "No" }.Concat(swaps).ToArray()), flow = D(446, 174, 86, new[] { "No" }.Concat(numbers.Select(v => "Key " + v)).ToArray());
+            swap.AccessibleName = "Swap weapons with Silentheart moves"; swap.SelectedIndex = Array.IndexOf(swaps, cfg.SwapMode) + 1;
             flow.AccessibleName = "Flow State toolbar key"; flow.SelectedIndex = Array.IndexOf(numbers, cfg.FlowKey) + 1;
-            flow.SelectedIndexChanged += (o, e) => { cfg.FlowKey = flow.SelectedIndex > 0 ? numbers[flow.SelectedIndex - 1] : null; cfg.Save(); note.Text = "Pick a Silentheart move again to use this."; };
-            p.Controls.Add(flow);
+            Action moved = () => { cfg.Save(); if (lastMove != null) lastMove(); else note.Text = "Used the next time you pick a Silentheart move."; };
+            swap.SelectedIndexChanged += (o, e) => { cfg.SwapMode = swap.SelectedIndex > 0 ? swaps[swap.SelectedIndex - 1] : null; moved(); };
+            flow.SelectedIndexChanged += (o, e) => { cfg.FlowKey = flow.SelectedIndex > 0 ? numbers[flow.SelectedIndex - 1] : null; moved(); };
+            p.Controls.Add(swap); p.Controls.Add(flow);
             bx = 122;
             foreach (var move in new[] {
                 Tuple.Create("Mayhem", 80, 30, new[] { "Q", "Left click" }),
@@ -821,15 +858,24 @@ namespace Tidewake
             {
                 var mv = move;
                 var b = new Btn(mv.Item1, false) { Bounds = Ui.R(bx, 111, mv.Item2, 32) }; bx += mv.Item2 + 6;
-                b.Click += (o, e) =>
+                Action use = () =>
                 {
-                    // Suggest a button that has no macro yet, so a new move doesn't replace another one.
-                    string free = new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }.FirstOrDefault(k => !cfg.Macros.Any(q => q.Trigger == k)) ?? "Z";
-                    fill(free, mv.Item3, (cfg.FlowKey == null ? new string[0] : new[] { cfg.FlowKey }).Concat(mv.Item4).ToArray());
+                    List<int> w; List<string> k = SilentMove(mv.Item4, mv.Item3, cfg.SwapMode, cfg.FlowKey, out w);
+                    fill(freeKey(new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }), mv.Item3, k.ToArray()); own(w.ToArray());
                     note.Text = mv.Item1 == "Ankle Cutter" ? "Sprint first, then use it. Choose your key, then press Add." : "Choose your key, then press Add.";
                 };
+                b.Click += (o, e) => { lastMove = use; use(); };
                 p.Controls.Add(b);
             }
+            var twice = new Btn("2x Mayhem", false) { Bounds = Ui.R(bx, 111, 92, 32) };
+            twice.Click += (o, e) =>
+            {
+                lastMove = null; string[] f = cfg.FlowKey == null ? new string[0] : new[] { cfg.FlowKey };
+                fill(freeKey(new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }), 100, f.Concat(new[] { "X", "Q", "Left click", "X", "Q", "Left click" }).ToArray());
+                own((f.Length > 0 ? new[] { 75 } : new int[0]).Concat(new[] { 150, 30, 500, 150, 30 }).ToArray());
+                note.Text = "Swap, Mayhem, swap, Mayhem. Adjust the waits to your weapons, then press Add.";
+            };
+            p.Controls.Add(twice);
             fill(Remap.Sources[0], 20, new string[0]);
             setKey.SelectedIndexChanged += (o, e) =>
             {
@@ -875,6 +921,17 @@ namespace Tidewake
             every.SelectedIndexChanged += (o, e) => { cfg.JoinEveryMs = (every.SelectedIndex + 1) * 1000; cfg.Save(); };
             p.Controls.AddRange(new Control[] { key, every, msg });
             joinTimer.Tick += (o, e) => JoinTick();
+        }
+
+        // Adds the weapon swap and Flow State around a Silentheart move, each with its own wait.
+        public static List<string> SilentMove(string[] move, int wait, string swap, string flow, out List<int> waits)
+        {
+            var k = new List<string>(); waits = new List<int>();
+            if (swap == "Before" || swap == "Both") { k.Add("X"); waits.Add(150); }
+            if (flow != null) { k.Add(flow); waits.Add(75); }
+            for (int i = 0; i < move.Length; i++) { k.Add(move[i]); if (i < move.Length - 1) waits.Add(wait); }
+            if (swap == "After" || swap == "Both") { waits.Add(500); k.Add("X"); }
+            return k;
         }
 
         void FillSets()
@@ -994,10 +1051,28 @@ namespace Tidewake
             return c;
         }
 
+        // ---------- More apps ----------
+        void BuildApps(Panel p)
+        {
+            p.Controls.Add(L("More of my apps", 32, 28, 500, 36, Ui.Head, Ui.Text));
+            var card = new Panel { Bounds = Ui.R(32, 88, 616, 130), BackColor = Ui.Panel };
+            card.Controls.Add(L("Rewind", 20, 18, 300, 28, Ui.Big, Ui.Text));
+            card.Controls.Add(L("A lightweight clipping software, perfect for Deep. Press a key to save the last few minutes of your game.", 20, 52, 400, 60, Ui.Body, Ui.Muted));
+            var get = new Btn("Get Rewind", true) { Bounds = Ui.R(460, 45, 136, 40) };
+            get.Click += (o, e) => { try { Process.Start(new ProcessStartInfo("https://github.com/Aybarsatak/Aybarsataks-Rewind/releases/latest") { UseShellExecute = true }); } catch (Exception) { } };
+            card.Controls.Add(get); p.Controls.Add(card);
+            var back = new Btn("Back to settings", false) { Bounds = Ui.R(32, 238, 150, 34) };
+            back.Click += (o, e) => Go("Settings");
+            p.Controls.Add(back);
+        }
+
         // ---------- Settings ----------
         void BuildSettings(Panel p)
         {
-            p.Controls.Add(L("Settings", 32, 28, 600, 36, Ui.Head, Ui.Text));
+            p.Controls.Add(L("Settings", 32, 28, 300, 36, Ui.Head, Ui.Text));
+            var more = new Btn("More of my apps", false) { Bounds = Ui.R(498, 40, 150, 34) };
+            more.Click += (o, e) => Go("Apps");
+            p.Controls.Add(more);
             p.Controls.Add(L("Full menu key", 32, 88, 220, 26, Ui.Body, Ui.Text));
             p.Controls.Add(L("Side panel key", 32, 128, 220, 26, Ui.Body, Ui.Text));
             p.Controls.Add(L("Side panel see-through", 32, 168, 220, 26, Ui.Body, Ui.Text));

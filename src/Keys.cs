@@ -37,9 +37,9 @@ namespace Tidewake
 
     public static class Remap
     {
-        public static readonly string[] Sources = new[] { "Mouse side button (back)", "Mouse side button (forward)", "Middle click" }
+        public static readonly string[] Sources = new[] { "Mouse side button (back)", "Mouse side button (forward)", "Middle click", "Delete", "Page Up", "Page Down" }
             .Concat(KeyNames()).ToArray();
-        public static readonly string[] Targets = new[] { "Right click", "Left click", "Middle click" }.Concat(KeyNames()).ToArray();
+        public static readonly string[] Targets = new[] { "Right click", "Left click", "Middle click" }.Concat(KeyNames()).Concat(new[] { "Esc", "Enter", "Chat key" }).ToArray();
 
         static IEnumerable<string> KeyNames()
         {
@@ -54,12 +54,13 @@ namespace Tidewake
             switch (n)
             {
                 case "Space": return 0x20; case "Tab": return 0x09; case "Caps Lock": return 0x14;
+                case "Delete": return 0x2E; case "Page Up": return 0x21; case "Page Down": return 0x22; case "Esc": return 0x1B; case "Enter": return 0x0D; case "Chat key": return 0xBF;
                 case "Left Shift": return 0xA0; case "Left Ctrl": return 0xA2; case "Left Alt": return 0xA4;
             }
             return 0;
         }
 
-        static readonly Dictionary<int, string> byVk = KeyNames().ToDictionary(n => Vk(n));
+        static readonly Dictionary<int, string> byVk = KeyNames().Concat(new[] { "Delete", "Page Up", "Page Down" }).ToDictionary(n => Vk(n));
         static readonly Remapper core = new Remapper();
         public static readonly MacroRunner Macros = new MacroRunner(Send, Thread.Sleep, () => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency);
         static Thread thread;
@@ -177,7 +178,9 @@ namespace Tidewake
             else
             {
                 i.type = 1; i.k.vk = (ushort)Vk(to);
-                i.k.scan = (ushort)MapVirtualKey(i.k.vk, 0); i.k.flags = down ? 0u : 2u;
+                // Roblox goes by where a key is, so chat is the key next to right Shift on every keyboard layout.
+                if (to == "Chat key") i.k.vk = (ushort)MapVirtualKey(0x35, 1);
+                i.k.scan = to == "Chat key" ? (ushort)0x35 : (ushort)MapVirtualKey(i.k.vk, 0); i.k.flags = down ? 0u : 2u;
             }
             SendInput(1, new[] { i }, InputSize);
         }

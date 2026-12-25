@@ -24,6 +24,10 @@ IF SOMETHING IS WRONG
 - Game looks wrong or crashes: Performance > Undo everything, then restart Roblox.
 - Roblox from the Microsoft Store isn't supported for FastFlags. Use the version from roblox.com.
 
+SERVER REGION
+When you join, Tidewake reads the game server's address from Roblox's log on your PC and asks ipinfo.io which
+city it is in. Your name and account aren't sent. Turn it off on the Connection page.
+
 UPDATES
 Tidewake checks its GitHub releases when it opens. Turn this off or save a token in Settings.
 

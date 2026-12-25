@@ -41,6 +41,9 @@ namespace Tidewake
         public string Accent { get; set; }      // own accent colour, or null for the theme's
         public bool BuilderAdded { get; set; }
         public string JoinKey { get; set; }
+        public string SwapMode { get; set; }    // "Before", "After", "Both" or null
+        public bool RegionNotice { get; set; }
+        public int PingLimit { get; set; }
         public string FlowKey { get; set; }     // toolbar number of Silentheart's Flow State, or null
         public int JoinEveryMs { get; set; }
         public List<KeyMap> KeyMaps { get; set; }
@@ -80,7 +83,7 @@ namespace Tidewake
             Modules = new List<WebModule>();
             RegistryBackup = new Dictionary<string, string>();
             Flags.Preset(this, "Balanced");
-            FlagsOn = false; CloseOnLeave = true; NoBackground = true; AutoUpdate = true;
+            FlagsOn = false; CloseOnLeave = true; NoBackground = true; RegionNotice = true; PingLimit = 100; AutoUpdate = true;
             PowerPlan = GameMode = NoRecording = FastGpu = true;
         }
 

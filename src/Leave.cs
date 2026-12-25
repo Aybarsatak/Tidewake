@@ -1,6 +1,6 @@
 // Closes Roblox after you leave the game, instead of leaving you in Roblox's own menu.
 // It asks Windows whether Roblox still has a game connection open (the same list Resource Monitor shows).
-// It never reads the traffic, Roblox's logs or its memory.
+// It never reads the traffic or the game's memory.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
