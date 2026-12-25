@@ -30,7 +30,7 @@ namespace Tidewake
         public bool Valid()
         {
             return Trigger != null && Steps != null && Steps.Count >= 1 && Steps.Count <= MacroRunner.MaxSteps &&
-                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count);
+                Steps.All(k => Remap.Targets.Contains(k)) && Remap.Sources.Contains(Trigger) && (Pause != 0 || Steps.Distinct().Count() == Steps.Count) && Steps.Count(k => k == "Left Ctrl") < 2;
         }
     }
 
@@ -89,6 +89,8 @@ namespace Tidewake
         [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
         [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
 
+        static bool Modifier(string k) { return k == "Left Ctrl" || k == "Left Shift" || k == "Left Alt"; }
+
         void Play(Macro m)
         {
             // Windows normally rounds short pauses up to about 16 ms, so ask for exact ones during the macro.
@@ -104,8 +106,10 @@ namespace Tidewake
             {
                 if (i > 0) sleep(Math.Max(MinPause, m.Pause));
                 send(m.Steps[i], true); sleep(Hold);
-                if (i < n - 1 || !m.HoldsLast()) send(m.Steps[i], false);
+                // Ctrl, Shift and Alt stay down until the last step is done, like you would hold them.
+                if (i < n - 1 ? !Modifier(m.Steps[i]) : !m.HoldsLast()) send(m.Steps[i], false);
             }
+            if (m.Pause > 0) for (int i = n - 2; i >= 0; i--) if (Modifier(m.Steps[i]) && m.Steps[i] != m.Steps[n - 1]) send(m.Steps[i], false);
             if (exact) timeEndPeriod(1);
         }
     }

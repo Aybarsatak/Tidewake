@@ -688,19 +688,19 @@ namespace Tidewake
         {
             p.Controls.Add(L("Macros", 32, 28, 600, 36, Ui.Head, Ui.Text));
             p.Controls.Add(L("Start from", 32, 78, 90, 26, Ui.Body, Ui.Muted));
-            p.Controls.Add(L("When I press", 32, 118, 230, 22, Ui.Small, Ui.Muted));
-            p.Controls.Add(L("Pause between", 282, 118, 200, 22, Ui.Small, Ui.Muted));
-            p.Controls.Add(L("Then send, in this order", 32, 178, 400, 22, Ui.Small, Ui.Muted));
-            int[] pauses = { 0, 10, 20, 30, 50, 75, 100, 150 };
-            ComboBox trigger = D(32, 140, 236, Remap.Sources);
-            ComboBox pause = D(282, 140, 150, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
+            p.Controls.Add(L("When I press", 32, 154, 230, 22, Ui.Small, Ui.Muted));
+            p.Controls.Add(L("Pause between", 282, 154, 200, 22, Ui.Small, Ui.Muted));
+            p.Controls.Add(L("Then send, in this order", 32, 212, 400, 22, Ui.Small, Ui.Muted));
+            int[] pauses = { 0, 10, 20, 30, 50, 75, 100, 150, 200 };
+            ComboBox trigger = D(32, 174, 236, Remap.Sources);
+            ComboBox pause = D(282, 174, 150, pauses.Select(v => v == 0 ? "Same time" : v + " ms").ToArray());
             var steps = new ComboBox[MacroRunner.MaxSteps];
-            for (int i = 0; i < steps.Length; i++) { steps[i] = D(32 + i * 154, 200, 146, new[] { "-" }.Concat(Remap.Targets).ToArray()); steps[i].SelectedIndex = 0; p.Controls.Add(steps[i]); }
-            CheckBox only = K("Only if I clicked M1 in the last", 32, 236); only.Width = Ui.S(236);
+            for (int i = 0; i < steps.Length; i++) { steps[i] = D(32 + i * 154, 234, 146, new[] { "-" }.Concat(Remap.Targets).ToArray()); steps[i].SelectedIndex = 0; p.Controls.Add(steps[i]); }
+            CheckBox only = K("Only if I clicked M1 in the last", 32, 268); only.Width = Ui.S(236);
             int[] windows = { 150, 200, 250, 300, 400, 500, 700 };
-            ComboBox window = D(272, 234, 100, windows.Select(v => v + " ms").ToArray()); window.SelectedIndex = 3;
-            p.Controls.Add(window); p.Controls.Add(L("Otherwise the key works normally.", 384, 238, 264, 24, Ui.Small, Ui.Muted));
-            Label note = L("One press runs it once. It also runs while you type in chat.", 32, 266, 616, 24, Ui.Small, Ui.Muted);
+            ComboBox window = D(272, 266, 100, windows.Select(v => v + " ms").ToArray()); window.SelectedIndex = 3;
+            p.Controls.Add(window); p.Controls.Add(L("Otherwise the key works normally.", 384, 270, 264, 24, Ui.Small, Ui.Muted));
+            Label note = L("One press runs it once. It also runs while you type in chat.", 32, 298, 616, 24, Ui.Small, Ui.Muted);
             Action<string, int, string[]> fill = (t, ms, keys) =>
             {
                 trigger.SelectedItem = t; pause.SelectedIndex = Array.IndexOf(pauses, ms); only.Checked = keys.Length == 2 && keys[0] == "Right click"; window.SelectedIndex = 3;
@@ -717,8 +717,32 @@ namespace Tidewake
                 b.Click += (o, e) => { fill(pr.Item2, pr.Item3, pr.Item4); note.Text = "Choose your key, then press Add."; };
                 p.Controls.Add(b);
             }
+            p.Controls.Add(L("Silentheart", 32, 116, 90, 26, Ui.Body, Ui.Muted));
+            string[] numbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" };
+            ComboBox flow = D(556, 113, 92, new[] { "No Flow" }.Concat(numbers.Select(v => "Flow: " + v)).ToArray());
+            flow.AccessibleName = "Flow State toolbar key"; flow.SelectedIndex = Array.IndexOf(numbers, cfg.FlowKey) + 1;
+            flow.SelectedIndexChanged += (o, e) => { cfg.FlowKey = flow.SelectedIndex > 0 ? numbers[flow.SelectedIndex - 1] : null; cfg.Save(); note.Text = "Pick a Silentheart move again to use this."; };
+            p.Controls.Add(flow);
+            bx = 122;
+            foreach (var move in new[] {
+                Tuple.Create("Mayhem", 80, 30, new[] { "Q", "Left click" }),
+                Tuple.Create("Rising Star", 98, 50, new[] { "Left Ctrl", "Right click" }),
+                Tuple.Create("Relentless Hunt", 128, 200, new[] { "Space", "Left click", "Left click" }),
+                Tuple.Create("Ankle Cutter", 104, 100, new[] { "Left Ctrl", "Left click" }) })
+            {
+                var mv = move;
+                var b = new Btn(mv.Item1, false) { Bounds = Ui.R(bx, 111, mv.Item2, 32) }; bx += mv.Item2 + 6;
+                b.Click += (o, e) =>
+                {
+                    // Suggest a button that has no macro yet, so a new move doesn't replace another one.
+                    string free = new[] { Remap.Sources[0], Remap.Sources[1], "Middle click", "Z", "T", "Y", "U" }.FirstOrDefault(k => !cfg.Macros.Any(q => q.Trigger == k)) ?? "Z";
+                    fill(free, mv.Item3, (cfg.FlowKey == null ? new string[0] : new[] { cfg.FlowKey }).Concat(mv.Item4).ToArray());
+                    note.Text = mv.Item1 == "Ankle Cutter" ? "Sprint first, then use it. Choose your key, then press Add." : "Choose your key, then press Add.";
+                };
+                p.Controls.Add(b);
+            }
             fill(Remap.Sources[0], 20, new string[0]);
-            var add = new Btn("Add", true) { Bounds = Ui.R(544, 137, 98, 32) };
+            var add = new Btn("Add", true) { Bounds = Ui.R(544, 171, 98, 32) };
             add.Click += (o, e) =>
             {
                 var m = new Macro { Trigger = (string)trigger.SelectedItem, Pause = pauses[pause.SelectedIndex], OnlyAfterAttack = only.Checked, AttackWindow = windows[window.SelectedIndex], Enabled = true,
@@ -729,7 +753,7 @@ namespace Tidewake
                 cfg.Macros.Add(m); SaveKeys(); FillMacros();
                 note.Text = replaced ? "Replaced the macro on that key." : "Added. To change it, add the same key again.";
             };
-            macroList = new Panel { Bounds = Ui.R(32, 296, 616, 132), AutoScroll = true, BackColor = Ui.Bg };
+            macroList = new Panel { Bounds = Ui.R(32, 326, 616, 108), AutoScroll = true, BackColor = Ui.Bg };
             p.Controls.AddRange(new Control[] { trigger, pause, only, note, add, macroList });
             FillMacros();
 

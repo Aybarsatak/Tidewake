@@ -37,6 +37,7 @@ namespace Tidewake
         public string Accent { get; set; }      // own accent colour, or null for the theme's
         public bool BuilderAdded { get; set; }
         public string JoinKey { get; set; }
+        public string FlowKey { get; set; }     // toolbar number of Silentheart's Flow State, or null
         public int JoinEveryMs { get; set; }
         public List<KeyMap> KeyMaps { get; set; }
         public int OverlayOpacity { get; set; }
