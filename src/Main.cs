@@ -86,6 +86,25 @@ namespace Tidewake
         }
     }
 
+    // A small box that asks for one line of text. Returns null if cancelled.
+    class Ask : Form
+    {
+        readonly TextBox box = new TextBox();
+        Ask(string title, string value, int max)
+        {
+            Text = title; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(Ui.S(340), Ui.S(110)); BackColor = Ui.Bg; ForeColor = Ui.Text; Font = Ui.Body;
+            box.Bounds = Ui.R(20, 20, 300, 28); box.MaxLength = max; box.Text = value; box.BackColor = Ui.Field; box.ForeColor = Ui.Text; box.BorderStyle = BorderStyle.FixedSingle; box.AccessibleName = title;
+            var ok = new Btn("Save", true) { Bounds = Ui.R(136, 62, 88, 32), DialogResult = DialogResult.OK };
+            var no = new Btn("Cancel", false) { Bounds = Ui.R(232, 62, 88, 32), DialogResult = DialogResult.Cancel };
+            Controls.Add(box); Controls.Add(ok); Controls.Add(no); AcceptButton = ok; CancelButton = no;
+        }
+        public static string For(Form owner, string title, string value, int max)
+        {
+            using (var a = new Ask(title, value, max) { TopMost = owner.TopMost }) return a.ShowDialog(owner) == DialogResult.OK ? a.box.Text : null;
+        }
+    }
+
     class MainForm : Form
     {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
@@ -122,7 +141,7 @@ namespace Tidewake
         static readonly KeyValuePair<string, int>[] MsaaOpts = Opts("Roblox decides", 0, "Off (fastest)", 1, "2x", 2, "4x", 4);
         static readonly KeyValuePair<string, int>[] GrassOpts = Opts("Roblox decides", -1, "Off (fastest)", 0, "Near", 100, "Far", 500);
         static readonly KeyValuePair<string, int>[] DetailOpts = Opts("Roblox decides", -1, "Shortest (fastest)", 0, "Medium", 250, "Long", 750);
-        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; Label sideNote;
+        Btn updateBtn; Label updateNote; Release found; bool updating; int ticks; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
         ComboBox cTex, cMsaa, cGrass, cDetail, cRender, cLevel, cLight; bool showing;
         CheckBox kFlags, kPower, kMode, kRec, kGpu;
 
@@ -188,7 +207,7 @@ namespace Tidewake
             follow.Start();
             FormClosing += (o, e) =>
             {
-                try { UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); } catch (Exception) { }
+                try { UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4); } catch (Exception) { }
                 overlay.Save(); menuView.SaveNotes(); WindowsTweaks.PowerRestore(cfg); if (tray != null) tray.Dispose();
             };
         }
@@ -220,13 +239,20 @@ namespace Tidewake
             var quit = new Btn("Close Roblox", false) { Bounds = Ui.R(466, 84, 150, 52) };
             quit.Click += (o, e) => CloseRoblox();
             p.Controls.Add(quit);
-            playStatus = L("", 32, 160, 610, 180, Ui.Body, Ui.Text);
+            p.Controls.Add(L("Gank won, returning to MCK HQ", 32, 148, 610, 26, Ui.Big, Ui.Accent));
+            Label praise = L("", 32, 176, 460, 24, Ui.Body, Ui.Text);
+            Action greet = () => praise.Text = "You're a godly ganker, " + cfg.Player();
+            greet();
+            var rename = new Btn("Change name", false) { Bounds = Ui.R(500, 172, 116, 30) };
+            rename.Click += (o, e) => { string n = Ask.For(this, "Your name", cfg.Player(), 20); if (n != null) { cfg.PlayerName = n.Trim(); cfg.Save(); greet(); } };
+            p.Controls.Add(praise); p.Controls.Add(rename);
+            playStatus = L("", 32, 216, 610, 136, Ui.Body, Ui.Text);
             p.Controls.Add(playStatus);
-            p.Controls.Add(L("Set these inside Deepwoken", 32, 356, 600, 26, Ui.Big, Ui.Text));
+            p.Controls.Add(L("Set these inside Deepwoken", 32, 366, 600, 26, Ui.Big, Ui.Text));
             p.Controls.Add(L("Cogwheel (top left) > Network > Preferred Region: your best region from the Connection page.\r\n\r\n" +
                 "Cogwheel > Network > Ping Compensation: On. It delays incoming damage slightly, so you have more time to react.\r\n\r\n" +
                 "Server list: choose the same region at the top left before you join.",
-                32, 388, 610, 170, Ui.Body, Ui.Muted));
+                32, 398, 610, 170, Ui.Body, Ui.Muted));
         }
 
         void RefreshPlay()
@@ -704,7 +730,32 @@ namespace Tidewake
         // ---------- Macros ----------
         void BuildMacros(Panel p)
         {
-            p.Controls.Add(L("Macros", 32, 28, 600, 36, Ui.Head, Ui.Text));
+            p.Controls.Add(L("Macros", 32, 28, 110, 36, Ui.Head, Ui.Text));
+            setBox = D(148, 34, 168, new string[0]); setBox.AccessibleName = "Macro set";
+            newSet = new Btn("New", false) { Bounds = Ui.R(324, 32, 54, 30) };
+            var nameSet = new Btn("Rename", false) { Bounds = Ui.R(384, 32, 76, 30) };
+            delSet = new Btn("Delete", false) { Bounds = Ui.R(466, 32, 68, 30) };
+            ComboBox setKey = D(546, 38, 102, new[] { "Swap: none" }.Concat(Hotkeys.Select(k => "Swap: " + k)).ToArray()); setKey.AccessibleName = "Next set key";
+            setKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.SetKey) + 1;
+            setBox.SelectedIndexChanged += (o, e) => { if (!fillingSets && setBox.SelectedIndex >= 0) UseSet(setBox.SelectedIndex); };
+            newSet.Click += (o, e) =>
+            {
+                if (cfg.MacroSets.Count >= MacroSet.Max) return;
+                int no = cfg.MacroSets.Count + 1; string n = Ask.For(this, "Name of the new set", "Set " + no, 24); if (n == null) return;
+                cfg.MacroSets.Add(new MacroSet { Name = MacroSet.CleanName(n, no), Macros = new List<Macro>() }); UseSet(cfg.MacroSets.Count - 1);
+            };
+            nameSet.Click += (o, e) =>
+            {
+                MacroSet q = cfg.MacroSets[cfg.ActiveSet]; string n = Ask.For(this, "Rename this set", q.Name, 24); if (n == null) return;
+                q.Name = MacroSet.CleanName(n, cfg.ActiveSet + 1); cfg.Save(); FillSets();
+            };
+            delSet.Click += (o, e) =>
+            {
+                MacroSet q = cfg.MacroSets[cfg.ActiveSet]; if (cfg.MacroSets.Count < 2) return;
+                if (q.Macros.Count > 0 && MessageBox.Show(this, "Delete \"" + q.Name + "\" and its " + q.Macros.Count + (q.Macros.Count == 1 ? " macro?" : " macros?"), "Tidewake", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                cfg.MacroSets.RemoveAt(cfg.ActiveSet); UseSet(Math.Min(cfg.ActiveSet, cfg.MacroSets.Count - 1));
+            };
+            p.Controls.AddRange(new Control[] { setBox, newSet, nameSet, delSet, setKey });
             p.Controls.Add(L("Start from", 32, 78, 90, 26, Ui.Body, Ui.Muted));
             p.Controls.Add(L("When I press", 32, 154, 230, 22, Ui.Small, Ui.Muted));
             p.Controls.Add(L("Pause between", 282, 154, 200, 22, Ui.Small, Ui.Muted));
@@ -760,6 +811,13 @@ namespace Tidewake
                 p.Controls.Add(b);
             }
             fill(Remap.Sources[0], 20, new string[0]);
+            setKey.SelectedIndexChanged += (o, e) =>
+            {
+                string k = setKey.SelectedIndex > 0 ? Hotkeys[setKey.SelectedIndex - 1] : null;
+                if (k == cfg.SetKey) return;
+                if (k != null && (k == cfg.Hotkey || k == cfg.MenuHotkey || k == cfg.JoinKey)) { note.Text = "Tidewake already uses that key. Choose another one."; setKey.SelectedIndex = Array.IndexOf(Hotkeys, cfg.SetKey) + 1; return; }
+                cfg.SetKey = k; cfg.Save(); BindKeys(); note.Text = k == null ? "No key switches sets now." : k + " switches to the next macro set, also in game.";
+            };
             var add = new Btn("Add", true) { Bounds = Ui.R(544, 171, 98, 32) };
             add.Click += (o, e) =>
             {
@@ -773,7 +831,7 @@ namespace Tidewake
             };
             macroList = new Panel { Bounds = Ui.R(32, 326, 616, 108), AutoScroll = true, BackColor = Ui.Bg };
             p.Controls.AddRange(new Control[] { trigger, pause, only, note, add, macroList });
-            FillMacros();
+            FillMacros(); FillSets();
 
             p.Controls.Add(L("Join a full server", 32, 446, 400, 26, Ui.Big, Ui.Text));
             p.Controls.Add(L("Start and stop key", 32, 482, 140, 26, Ui.Body, Ui.Text));
@@ -785,12 +843,30 @@ namespace Tidewake
             {
                 string k = (string)key.SelectedItem;
                 if (k == cfg.JoinKey) return;
-                if (k == cfg.Hotkey || k == cfg.MenuHotkey) { msg.Text = "That key already opens a Tidewake window. Choose another one."; key.SelectedItem = cfg.JoinKey; return; }
+                if (k == cfg.Hotkey || k == cfg.MenuHotkey || k == cfg.SetKey) { msg.Text = "Tidewake already uses that key. Choose another one."; key.SelectedItem = cfg.JoinKey; return; }
                 cfg.JoinKey = k; cfg.Save(); msg.Text = "Saved."; BindKeys();
             };
             every.SelectedIndexChanged += (o, e) => { cfg.JoinEveryMs = (every.SelectedIndex + 1) * 1000; cfg.Save(); };
             p.Controls.AddRange(new Control[] { key, every, msg });
             joinTimer.Tick += (o, e) => JoinTick();
+        }
+
+        void FillSets()
+        {
+            fillingSets = true;
+            setBox.Items.Clear();
+            for (int i = 0; i < cfg.MacroSets.Count; i++) setBox.Items.Add((i + 1) + ". " + cfg.MacroSets[i].Name);
+            setBox.SelectedIndex = cfg.ActiveSet;
+            newSet.Enabled = cfg.MacroSets.Count < MacroSet.Max; delSet.Enabled = cfg.MacroSets.Count > 1;
+            fillingSets = false;
+        }
+
+        void UseSet(int index) { cfg.ChooseSet(index); SaveKeys(); FillMacros(); FillSets(); }
+
+        void NextSet()
+        {
+            if (cfg.MacroSets.Count > 1) UseSet((cfg.ActiveSet + 1) % cfg.MacroSets.Count);
+            Rectangle? g = GameWindow.Area(); if (g.HasValue) hint.Say("Macros: " + cfg.MacroSets[cfg.ActiveSet].Name, g.Value);
         }
 
         void FillMacros()
@@ -907,7 +983,7 @@ namespace Tidewake
             EventHandler changed = (o, e) =>
             {
                 string a = (string)menu.SelectedItem, b = (string)wiki.SelectedItem;
-                if (a == b || a == cfg.JoinKey || b == cfg.JoinKey)
+                if (a == b || a == cfg.JoinKey || b == cfg.JoinKey || a == cfg.SetKey || b == cfg.SetKey)
                 {
                     hotkeyMsg.Text = "That key is already used by Tidewake. Choose another one.";
                     menu.SelectedItem = cfg.MenuHotkey; wiki.SelectedItem = cfg.Hotkey; return;
@@ -1056,17 +1132,7 @@ namespace Tidewake
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("Open Tidewake", null, (o, e) => ShowDesktop());
                 menu.Items.Add("Quit", null, (o, e) => Close());
-                Icon icon;
-                using (var b = new Bitmap(32, 32))
-                {
-                    using (Graphics g = Graphics.FromImage(b))
-                    {
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                        using (var f = new SolidBrush(Ui.Accent)) g.FillEllipse(f, 2, 2, 28, 28);
-                        using (var f = new SolidBrush(Ui.Bg)) g.FillEllipse(f, 10, -2, 24, 24);
-                    }
-                    icon = Icon.FromHandle(b.GetHicon());
-                }
+                Icon icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 Icon = icon;
                 tray = new NotifyIcon { Icon = icon, Text = "Tidewake", ContextMenuStrip = menu, Visible = true };
                 tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) ShowDesktop(); };
@@ -1086,10 +1152,11 @@ namespace Tidewake
             try
             {
                 string busy = "";
-                UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3);
+                UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); UnregisterHotKey(Handle, 3); UnregisterHotKey(Handle, 4);
                 if (!RegisterHotKey(Handle, 1, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.Hotkey))) busy += cfg.Hotkey + " ";
                 if (!RegisterHotKey(Handle, 2, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.MenuHotkey))) busy += cfg.MenuHotkey + " ";
-                if (!RegisterHotKey(Handle, 3, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.JoinKey))) busy += cfg.JoinKey;
+                if (!RegisterHotKey(Handle, 3, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.JoinKey))) busy += cfg.JoinKey + " ";
+                if (cfg.SetKey != null && !RegisterHotKey(Handle, 4, 0x4000, (uint)(Keys)Enum.Parse(typeof(Keys), cfg.SetKey))) busy += cfg.SetKey;
                 if (busy != "") MessageBox.Show("Another program is using: " + busy.Trim() + ". Choose a different key in Settings or Macros.", "Tidewake");
             }
             catch (EntryPointNotFoundException) { }
@@ -1102,6 +1169,7 @@ namespace Tidewake
             {
                 if (m.WParam.ToInt32() == 1 && overlay != null) { CloseMenu(false); overlay.Toggle(); }
                 if (m.WParam.ToInt32() == 3) ToggleJoin();
+                if (m.WParam.ToInt32() == 4 && macroList != null) NextSet();
                 if (m.WParam.ToInt32() == 2 && menuView != null) ToggleMenu();
             }
             if (showMessage != 0 && m.Msg == (int)showMessage) ShowDesktop();

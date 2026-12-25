@@ -34,6 +34,20 @@ namespace Tidewake
         }
     }
 
+    // A named group of macros, for example one per build. Only the chosen set runs.
+    public class MacroSet
+    {
+        public const int Max = 20;
+        public string Name { get; set; }
+        public List<Macro> Macros { get; set; }
+
+        public static string CleanName(string text, int number)
+        {
+            string t = (text ?? "").Trim();
+            return t.Length == 0 ? "Set " + number : t.Length > 24 ? t.Substring(0, 24) : t;
+        }
+    }
+
     public class MacroRunner
     {
         public const int MaxSteps = 4, Hold = 20, DefaultWindow = 300, MinPause = 10;      // milliseconds

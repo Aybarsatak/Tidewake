@@ -29,7 +29,11 @@ namespace Tidewake
         public string Hotkey { get; set; }
         public string MenuHotkey { get; set; }
         public bool KeysOn { get; set; }
-        public List<Macro> Macros { get; set; }
+        public List<Macro> Macros { get; set; }          // the chosen set's list
+        public List<MacroSet> MacroSets { get; set; }
+        public int ActiveSet { get; set; }
+        public string SetKey { get; set; }               // switches to the next set, or null
+        public string PlayerName { get; set; }
         public bool FeintOn { get; set; }      // v5 and v6 only, moved into Macros
         public bool FeintOnlyAfterAttack { get; set; }
         public int FeintPause { get; set; }
@@ -113,12 +117,18 @@ namespace Tidewake
             if (s.FlagsWritten == null) s.FlagsWritten = new List<string>();
             if (s.Macros == null) s.Macros = new List<Macro>();
             s.Macros.RemoveAll(m => m == null || !m.Valid());
+            if (s.MacroSets == null) s.MacroSets = new List<MacroSet>();
+            s.MacroSets.RemoveAll(q => q == null || q.Macros == null);
+            if (s.MacroSets.Count == 0) s.MacroSets.Add(new MacroSet { Name = "Main", Macros = s.Macros });
+            foreach (MacroSet q in s.MacroSets) q.Macros.RemoveAll(m => m == null || !m.Valid());
+            s.ChooseSet(s.ActiveSet);
             if (s.FeintOn)
             {
                 if (!s.Macros.Any(m => m.Trigger == "F"))
                     s.Macros.Add(new Macro { Trigger = "F", Steps = new List<string> { "Right click", "F" }, Pause = Math.Max(10, s.FeintPause), OnlyAfterAttack = s.FeintOnlyAfterAttack, Enabled = true });
                 s.FeintOn = false;
             }
+            if (s.SetKey == s.Hotkey || s.SetKey == s.MenuHotkey || s.SetKey == s.JoinKey) s.SetKey = null;
             if (s.Modules == null) s.Modules = new List<WebModule>();
             // Earlier versions opened the wiki's website; use the built-in reader instead.
             foreach (WebModule m in s.Modules)
@@ -133,6 +143,14 @@ namespace Tidewake
             }
             return s;
         }
+
+        public void ChooseSet(int index)
+        {
+            ActiveSet = Math.Max(0, Math.Min(MacroSets.Count - 1, index));
+            Macros = MacroSets[ActiveSet].Macros;
+        }
+
+        public string Player() { return string.IsNullOrWhiteSpace(PlayerName) ? Environment.UserName : PlayerName.Trim(); }
 
         public void Save()
         {
