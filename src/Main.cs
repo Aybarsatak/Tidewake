@@ -141,7 +141,7 @@ namespace Tidewake
         static readonly KeyValuePair<string, int>[] MsaaOpts = Opts("Roblox decides", 0, "Off (fastest)", 1, "2x", 2, "4x", 4);
         static readonly KeyValuePair<string, int>[] GrassOpts = Opts("Roblox decides", -1, "Off (fastest)", 0, "Near", 100, "Far", 500);
         static readonly KeyValuePair<string, int>[] DetailOpts = Opts("Roblox decides", -1, "Shortest (fastest)", 0, "Medium", 250, "Long", 750);
-        Btn updateBtn; Label updateNote; Release found; Btn insanity; Tint tint; volatile int takeBlue; volatile bool looking; DateTime nextColour; bool updating; int ticks; Action greet; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
+        Btn updateBtn; Label updateNote; Release found; Btn insanity; Tint tint; volatile Balance balance = Balance.None; volatile bool looking; DateTime nextColour; bool updating; int ticks; Action greet; ComboBox setBox; Btn newSet, delSet; bool fillingSets; Label sideNote;
         ComboBox cTex, cMsaa, cGrass, cDetail, cRender, cLevel, cLight; bool showing;
         CheckBox kFlags, kPower, kMode, kRec, kGpu;
 
@@ -466,9 +466,9 @@ namespace Tidewake
 
         void ToggleInsanity()
         {
-            cfg.InsanityMode = !cfg.InsanityMode; cfg.Save(); tint.Retry(); takeBlue = 0; UpdateTint(); ShowInsanity();
+            cfg.InsanityMode = !cfg.InsanityMode; cfg.Save(); tint.Retry(); balance = Balance.None; UpdateTint(); ShowInsanity();
             perfStatus.Text = tint.Failed ? "Windows doesn't allow colour changes on this screen. HDR can cause that." :
-                cfg.InsanityMode ? "Brightens the game, and takes the blue out only when it shows." : "Your normal colours are back.";
+                cfg.InsanityMode ? "Brightens the game, and fixes the colours only when insanity shows." : "Your normal colours are back.";
             Rectangle? g = GameWindow.Area(); if (g.HasValue && !inGame) hint.Say(tint.Failed ? "Insanity mode doesn't work on this screen" : cfg.InsanityMode ? "Insanity mode on" : "Insanity mode off", g.Value, 3);
         }
 
@@ -482,14 +482,14 @@ namespace Tidewake
                 if (f == Front.Unknown) return;
                 if (g.HasValue && (f == Front.Game || (f == Front.Tidewake && (inGame || overlay.Visible)))) screen = Screen.FromRectangle(g.Value).DeviceName;
             }
-            tint.Update(screen, takeBlue);
+            tint.Update(screen, balance);
             if (screen == null || tint.Failed || looking || inGame || overlay.Visible || DateTime.UtcNow < nextColour) return;
             // Once a second, away from the window's own thread, so it can't slow down keys or macros.
             Rectangle area = GameWindow.Area() ?? Rectangle.Empty; if (area.IsEmpty) return;
             looking = true; nextColour = DateTime.UtcNow.AddSeconds(1); int power = cfg.InsanityStrength;
             Task.Run(() =>
             {
-                try { double[] c = PictureColour.Average(area); if (c != null) takeBlue = TintMath.Next(takeBlue, TintMath.BlueFor(c[0], c[1], c[2], power)); }
+                try { double[] c = PictureColour.Average(area); if (c != null) balance = TintMath.Next(balance, TintMath.For(c, power)); }
                 catch (Exception) { }
                 finally { looking = false; }
             });
